@@ -1,9 +1,8 @@
 # CC Workspace — 未來待辦
 
 ## 📋 重構 & 架構
-- [ ] **前端 `.jsx → .tsx` 遷移** — 在現有版本上逐檔遷移（App、Navbar、TasteMap、Home、Flights、MeetNote），加入 type annotations
-- [ ] **後端拆分 routers/models/services** — 參考 Jules 架構，將 `main.py` 拆成模組化結構（保留現有 `query_parser.py`、`scraper.py`）
-- [ ] **共用型別抽出** — 建立 `src/types/index.ts`，集中管理 `Recommendation`、`SearchResult` 等前端型別
+- [x] **封存 TasteMap／機票搜尋／MeetNote**（2026-12-12）— 只保留 FitTracker 與台股波段監控；舊版保存在 Git tag `archive/pre-slim-2026-12-12`
+- [ ] **後端拆分 routers/models/services** — 將股票 API 從 `main.py`／`stock_monitor.py` 拆成模組化結構
 
 ## 💪 FitTracker
 - [ ] **BMI 顯示** — 在日曆或首頁顯示 BMI 指標
