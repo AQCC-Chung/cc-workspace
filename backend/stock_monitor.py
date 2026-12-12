@@ -813,10 +813,11 @@ def get_sector_overview() -> dict:
     def fetch_return(t: str) -> dict:
         try:
             df = yf.Ticker(f"{t}.TW").history(period="7d", interval="1d", auto_adjust=True)
-            if df is not None and len(df) >= 2:
-                r1d = round((float(df["Close"].iloc[-1]) / float(df["Close"].iloc[-2]) - 1) * 100, 2)
-                r5d = round((float(df["Close"].iloc[-1]) / float(df["Close"].iloc[0])  - 1) * 100, 2) \
-                      if len(df) >= 5 else None
+            closes = df["Close"].dropna() if df is not None and "Close" in df else None
+            if closes is not None and len(closes) >= 2:
+                r1d = round((float(closes.iloc[-1]) / float(closes.iloc[-2]) - 1) * 100, 2)
+                r5d = round((float(closes.iloc[-1]) / float(closes.iloc[0])  - 1) * 100, 2) \
+                      if len(closes) >= 5 else None
                 return {"ticker": t, "name": TW_STOCK_NAMES.get(t, ""), "r1d": r1d, "r5d": r5d}
         except Exception:
             pass
