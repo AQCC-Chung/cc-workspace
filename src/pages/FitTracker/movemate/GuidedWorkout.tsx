@@ -13,7 +13,7 @@ import {
   scheduleKey, sessionDurationMin, setVolumeKg, weeklyStats,
 } from './logic';
 import {
-  flushSyncQueue, loadQueue, loadSchedule, loadSessions,
+  flushSyncQueue, loadQueue, loadSchedule, loadSessions, pullRemoteSessions,
   queueSessionSync, saveSchedule, saveSessions, uuid,
 } from './store';
 import { getSupabase, isSupabaseConfigured } from './supabaseClient';
@@ -73,10 +73,18 @@ const GuidedWorkout: React.FC = () => {
   useEffect(() => {
     const supabase = getSupabase();
     if (!supabase) return;
-    supabase.auth.getUser().then(({ data }) => setUserEmail(data.user?.email ?? null));
+    const syncBothWays = async () => {
+      await tryFlush();
+      const merged = await pullRemoteSessions(loadSessions());
+      if (merged) setSessions(merged);
+    };
+    supabase.auth.getUser().then(({ data }) => {
+      setUserEmail(data.user?.email ?? null);
+      if (data.user) void syncBothWays();
+    });
     const { data: sub } = supabase.auth.onAuthStateChange((_e, session) => {
       setUserEmail(session?.user?.email ?? null);
-      if (session) void tryFlush();
+      if (session) void syncBothWays();
     });
     return () => sub.subscription.unsubscribe();
     // eslint-disable-next-line react-hooks/exhaustive-deps

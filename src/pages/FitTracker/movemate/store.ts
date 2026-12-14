@@ -38,6 +38,70 @@ export const saveSchedule = (s: ScheduledSession[]): void => write(KEYS.schedule
 export const loadQueue = (): SyncOp[] => read(KEYS.queue, []);
 export const saveQueue = (q: SyncOp[]): void => write(KEYS.queue, q);
 
+/**
+ * 從 Supabase 拉回遠端 sessions＋set_records，與本機合併：
+ * 本機已有的 session 以本機為準（本機優先），遠端獨有的（如 MoveMate
+ * 歷史匯入、其他裝置紀錄）補進本機顯示。未登入回傳 null。
+ */
+export async function pullRemoteSessions(
+  local: WorkoutSession[],
+): Promise<WorkoutSession[] | null> {
+  const supabase = getSupabase();
+  if (!supabase) return null;
+  const { data: auth } = await supabase.auth.getUser();
+  if (!auth.user) return null;
+  const { data: remoteSessions, error } = await supabase
+    .from('sessions')
+    .select('*')
+    .order('started_at', { ascending: true });
+  if (error || !remoteSessions) return null;
+  const localIds = new Set(local.map((s) => s.id));
+  const missing = remoteSessions.filter((r) => !localIds.has(r.id));
+  if (!missing.length) return local;
+  const { data: remoteSets, error: setsError } = await supabase
+    .from('set_records')
+    .select('*')
+    .in('session_id', missing.map((r) => r.id))
+    .order('set_index', { ascending: true });
+  if (setsError) return null;
+  const added: WorkoutSession[] = missing.map((r) => ({
+    id: r.id,
+    templateSlug: r.template_slug,
+    title: r.title,
+    titleZh: r.title_zh,
+    scheduledId: r.scheduled_id,
+    startedAt: r.started_at,
+    endedAt: r.ended_at,
+    status: r.status,
+    sets: (remoteSets ?? [])
+      .filter((x) => x.session_id === r.id)
+      .map((x) => ({
+        id: x.id,
+        exerciseSlug: x.exercise_slug,
+        exerciseNameZh: x.exercise_name_zh,
+        exerciseNameEn: x.exercise_name_en,
+        setIndex: x.set_index,
+        weightKg: x.weight_kg === null ? null : Number(x.weight_kg),
+        weightLeftKg: x.weight_left_kg === null ? null : Number(x.weight_left_kg),
+        weightRightKg: x.weight_right_kg === null ? null : Number(x.weight_right_kg),
+        reps: x.reps,
+        durationSec: x.duration_sec,
+        rpe: x.rpe === null ? null : Number(x.rpe),
+        setType: x.set_type,
+        notes: x.notes ?? '',
+        completedAt: x.completed_at,
+      })),
+    cursorExercise: r.cursor_exercise ?? 0,
+    cursorSet: r.cursor_set ?? 0,
+    plan: Array.isArray(r.plan_snapshot) ? r.plan_snapshot : [],
+    syncedAt: r.updated_at ?? null,
+  }));
+  const merged = [...local, ...added]
+    .sort((a, b) => a.startedAt.localeCompare(b.startedAt));
+  saveSessions(merged);
+  return merged;
+}
+
 export function uuid(): string {
   return crypto.randomUUID();
 }
