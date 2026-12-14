@@ -36,6 +36,9 @@ jobs:
           VITE_API_URL: ${{ vars.VITE_API_URL }}
           VITE_GEMINI_API_KEY_FREE: ${{ vars.VITE_GEMINI_API_KEY_FREE }}
           VITE_GEMINI_API_KEY_PAID: ${{ vars.VITE_GEMINI_API_KEY_PAID }}
+          # Supabase anon key 為公開金鑰，資料由 RLS 保護；之後可改 repo Variables
+          VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL || 'https://lxfppwfxqwucmsspvbsb.supabase.co' }}
+          VITE_SUPABASE_ANON_KEY: ${{ vars.VITE_SUPABASE_ANON_KEY || 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imx4ZnBwd2Z4cXd1Y21zc3B2YnNiIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTcyNTkyNzcsImV4cCI6MjExMjgzNTI3N30.m79zUwd92a8MrDyvpp8eaamEKZIPVNQEVLQuuhI5o_M' }}
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v3
         with:

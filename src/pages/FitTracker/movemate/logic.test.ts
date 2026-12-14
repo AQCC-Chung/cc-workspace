@@ -1,0 +1,199 @@
+import { describe, expect, it } from 'vitest';
+import {
+  computePRs, enqueueSyncOp, estimated1RM, generateSchedule,
+  lastSetsForExercise, markSyncAttempt, prefillPlanFromHistory,
+  propagateSetToRemaining, removeSyncOp, scheduleKey,
+  summaryRow, weeklyStats,
+} from './logic';
+import type { PlannedSet, SetRecord, SyncOp, TemplateExercise, WorkoutSession } from './types';
+
+function makePlan(sets: PlannedSet[]): TemplateExercise[] {
+  return [{
+    exerciseSlug: 'bench', nameEn: 'Bench Press', nameZh: '臥推', category: 'chest',
+    notesZh: '', tempo: '', restSeconds: 90, supersetGroup: null, sortOrder: 0, sets,
+  }];
+}
+
+const blankSet: PlannedSet = {
+  targetReps: 10, targetWeightKg: null, targetWeightLeftKg: null,
+  targetWeightRightKg: null, targetDurationSec: null,
+};
+
+function makeSet(partial: Partial<SetRecord>): SetRecord {
+  return {
+    id: Math.random().toString(36).slice(2),
+    exerciseSlug: 'bench',
+    exerciseNameZh: '臥推',
+    exerciseNameEn: 'Bench Press',
+    setIndex: 0,
+    weightKg: 60,
+    weightLeftKg: null,
+    weightRightKg: null,
+    reps: 8,
+    durationSec: null,
+    rpe: null,
+    setType: 'normal',
+    notes: '',
+    completedAt: '2026-12-14T19:30:00.000Z',
+    ...partial,
+  };
+}
+
+function makeSession(partial: Partial<WorkoutSession>): WorkoutSession {
+  return {
+    id: 'session-1',
+    templateSlug: 'chest-biceps',
+    title: 'Chest & Biceps',
+    titleZh: '胸＋二頭',
+    scheduledId: null,
+    startedAt: '2026-12-14T19:00:00.000Z',
+    endedAt: '2026-12-14T19:48:00.000Z',
+    status: 'completed',
+    sets: [],
+    cursorExercise: 0,
+    cursorSet: 0,
+    plan: [],
+    syncedAt: null,
+    ...partial,
+  };
+}
+
+describe('generateSchedule（4+1 排程）', () => {
+  it('週一至週六依規則產生、週三週日休、均 19:00', () => {
+    // 2026-12-14 為週一
+    const result = generateSchedule(new Date(2026, 11, 14), 1);
+    expect(result.map((s) => [s.scheduledFor, s.templateSlug, s.optional])).toEqual([
+      ['2026-12-14T19:00:00', 'chest-biceps', false],
+      ['2026-12-15T19:00:00', 'back-triceps', false],
+      ['2026-12-17T19:00:00', 'legs-knee-safe', false],
+      ['2026-12-18T19:00:00', 'shoulders-arms', false],
+      ['2026-12-19T19:00:00', 'weak-points', true],
+    ]);
+  });
+
+  it('4 週共 20 筆且不重複產生既有排程', () => {
+    const first = generateSchedule(new Date(2026, 11, 14), 4);
+    expect(first).toHaveLength(20);
+    const keys = new Set(first.map(scheduleKey));
+    expect(generateSchedule(new Date(2026, 11, 14), 4, keys)).toHaveLength(0);
+  });
+});
+
+describe('同步佇列', () => {
+  const op = (id: string, sessionId: string): SyncOp => ({
+    id, type: 'upsert_session', sessionId,
+    payload: makeSession({ id: sessionId }),
+    createdAt: '2026-12-14T19:00:00.000Z', attempts: 0,
+  });
+
+  it('同一 session 只保留最新 payload', () => {
+    let q = enqueueSyncOp([], op('a', 's1'));
+    q = enqueueSyncOp(q, op('b', 's1'));
+    q = enqueueSyncOp(q, op('c', 's2'));
+    expect(q.map((x) => x.id)).toEqual(['b', 'c']);
+  });
+
+  it('移除與嘗試次數標記', () => {
+    let q = [op('a', 's1'), op('b', 's2')];
+    q = markSyncAttempt(q, 'a');
+    expect(q[0].attempts).toBe(1);
+    q = removeSyncOp(q, 'a');
+    expect(q.map((x) => x.id)).toEqual(['b']);
+  });
+});
+
+describe('PR 計算', () => {
+  it('Epley 推估，暖身與遞減組不計', () => {
+    expect(estimated1RM(makeSet({ weightKg: 60, reps: 1 }))).toBe(60);
+    expect(estimated1RM(makeSet({ weightKg: 60, reps: 10 }))).toBeCloseTo(80);
+    expect(estimated1RM(makeSet({ weightKg: 100, reps: 10, setType: 'warmup' }))).toBe(0);
+    expect(estimated1RM(makeSet({ weightKg: 100, reps: 10, setType: 'drop' }))).toBe(0);
+  });
+
+  it('左右單手加總，取最佳 1RM 與最大重量', () => {
+    const session = makeSession({
+      sets: [
+        makeSet({ weightKg: null, weightLeftKg: 20, weightRightKg: 20, reps: 8 }),
+        makeSet({ weightKg: null, weightLeftKg: 22, weightRightKg: 22, reps: 5 }),
+        makeSet({ weightKg: 100, reps: 10, setType: 'warmup' }),
+      ],
+    });
+    const prs = computePRs([session]);
+    expect(prs).toHaveLength(1);
+    expect(prs[0].maxWeightKg).toBe(44);
+    expect(prs[0].best1RM).toBeCloseTo(44 * (1 + 5 / 30));
+  });
+});
+
+describe('週量統計與上次重量', () => {
+  it('以週一為週起點彙總組數與噸位', () => {
+    const s1 = makeSession({ sets: [makeSet({}), makeSet({})] });
+    const s2 = makeSession({
+      id: 'session-2',
+      startedAt: '2026-12-16T19:00:00.000Z',
+      sets: [makeSet({ weightKg: 50, reps: 10 })],
+    });
+    const stats = weeklyStats([s1, s2]);
+    expect(stats).toHaveLength(1);
+    expect(stats[0].weekStart).toBe('2026-12-14');
+    expect(stats[0].sessions).toBe(2);
+    expect(stats[0].sets).toBe(3);
+    expect(stats[0].volumeKg).toBe(60 * 8 * 2 + 500);
+  });
+
+  it('取最近一次完成訓練的該動作組別', () => {
+    const older = makeSession({ id: 'old', sets: [makeSet({ weightKg: 50 })] });
+    const newer = makeSession({
+      id: 'new', startedAt: '2026-12-21T19:00:00.000Z',
+      sets: [makeSet({ weightKg: 55 }), makeSet({ weightKg: 55, setIndex: 1 })],
+    });
+    expect(lastSetsForExercise([older, newer], 'bench')).toHaveLength(2);
+    expect(lastSetsForExercise([older, newer], 'bench', 'new')[0].weightKg).toBe(50);
+  });
+});
+
+describe('打勾套入與上次預填', () => {
+  it('完成一組後重量與次數套入後續空格，已完成組不動', () => {
+    const plan = makePlan([{ ...blankSet }, { ...blankSet }, { ...blankSet }]);
+    const next = propagateSetToRemaining(plan, 0, 0, makeSet({ weightKg: 62.5, reps: 7 }));
+    expect(next[0].sets[0].targetWeightKg).toBeNull();
+    expect(next[0].sets[1]).toMatchObject({ targetWeightKg: 62.5, targetReps: 7 });
+    expect(next[0].sets[2]).toMatchObject({ targetWeightKg: 62.5, targetReps: 7 });
+    expect(plan[0].sets[1].targetWeightKg).toBeNull();
+  });
+
+  it('單手左右重量一併套入', () => {
+    const plan = makePlan([{ ...blankSet }, { ...blankSet }]);
+    const next = propagateSetToRemaining(plan, 0, 0,
+      makeSet({ weightKg: null, weightLeftKg: 14, weightRightKg: 14, reps: 12 }));
+    expect(next[0].sets[1]).toMatchObject({
+      targetWeightLeftKg: 14, targetWeightRightKg: 14, targetReps: 12,
+    });
+  });
+
+  it('開練預填上次同組序紀錄，超出沿用最後一組', () => {
+    const history = makeSession({
+      sets: [makeSet({ weightKg: 60, reps: 8 }), makeSet({ weightKg: 60, reps: 6, setIndex: 1 })],
+    });
+    const plan = makePlan([{ ...blankSet }, { ...blankSet }, { ...blankSet }]);
+    const next = prefillPlanFromHistory(plan, [history]);
+    expect(next[0].sets[0]).toMatchObject({ targetWeightKg: 60, targetReps: 8 });
+    expect(next[0].sets[1]).toMatchObject({ targetWeightKg: 60, targetReps: 6 });
+    expect(next[0].sets[2]).toMatchObject({ targetWeightKg: 60, targetReps: 6 });
+  });
+
+  it('無上次紀錄維持模板目標', () => {
+    const plan = makePlan([{ ...blankSet }]);
+    expect(prefillPlanFromHistory(plan, [])[0].sets[0].targetReps).toBe(10);
+  });
+});
+
+describe('Sheets 彙總列', () => {
+  it('來源識別碼與時數換算', () => {
+    const row = summaryRow(makeSession({ sets: [makeSet({}), makeSet({})] }));
+    expect(row.sourceId).toBe('FitTracker:session-1');
+    expect(row.content).toBe('Chest & Biceps 胸＋二頭(2組)');
+    expect(row.met).toBe(5.0);
+    expect(row.hours).toBe(0.8);
+  });
+});

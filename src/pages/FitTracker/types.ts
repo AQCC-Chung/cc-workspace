@@ -52,4 +52,4 @@ export interface DailySummary {
   trainingTimeSeconds: number; // From first set to last set
 }
 
-export type ViewType = 'WEIGHT' | 'CARDIO' | 'CALENDAR';
+export type ViewType = 'GUIDED' | 'WEIGHT' | 'CARDIO' | 'CALENDAR';

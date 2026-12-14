@@ -27,6 +27,7 @@ import Cardio from './components/Cardio';
 import CalendarView from './components/CalendarView';
 import Timer from './components/Timer';
 import SettingsModal from './components/SettingsModal';
+import GuidedWorkout from './movemate/GuidedWorkout';
 
 const FitTracker: React.FC = () => {
   // Persistence states
@@ -58,7 +59,7 @@ const FitTracker: React.FC = () => {
   );
 
   const [unit, setUnit] = useState<Unit>('KG');
-  const [activeTab, setActiveTab] = useState<ViewType>('WEIGHT');
+  const [activeTab, setActiveTab] = useState<ViewType>('GUIDED');
   const [timerEnd, setTimerEnd] = useState<number | null>(null);
   const [showBodyModal, setShowBodyModal] = useState(isFirstTime);
   const [showSettings, setShowSettings] = useState(false);
@@ -190,7 +191,7 @@ const FitTracker: React.FC = () => {
 
       <main className="max-w-xl mx-auto w-full p-4 space-y-6 mt-[88px]">
         <nav className="flex p-1.5 bg-slate-200/50 rounded-2xl shadow-inner border border-slate-200/50 backdrop-blur-sm">
-          {(['WEIGHT', 'CARDIO', 'CALENDAR'] as ViewType[]).map((tab) => (
+          {(['GUIDED', 'WEIGHT', 'CARDIO', 'CALENDAR'] as ViewType[]).map((tab) => (
             <button
               key={tab}
               onClick={() => setActiveTab(tab)}
@@ -199,12 +200,13 @@ const FitTracker: React.FC = () => {
                 : 'text-slate-500 hover:text-slate-800'
                 }`}
             >
-              {tab === 'WEIGHT' ? '重量訓練' : tab === 'CARDIO' ? '有氧運動' : '訓練日誌'}
+              {tab === 'GUIDED' ? '引導訓練' : tab === 'WEIGHT' ? '重量訓練' : tab === 'CARDIO' ? '有氧運動' : '訓練日誌'}
             </button>
           ))}
         </nav>
 
         <div className="animate-in fade-in slide-in-from-bottom-2 duration-500">
+          {activeTab === 'GUIDED' && <GuidedWorkout />}
           {activeTab === 'WEIGHT' && (
             <WeightTraining
               unit={unit}
