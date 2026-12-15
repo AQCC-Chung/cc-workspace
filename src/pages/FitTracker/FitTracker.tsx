@@ -9,7 +9,7 @@ import {
   Unit,
   WorkoutCategory
 } from './types';
-import { createBackup, downloadBackup, emailBackup, parseBackupFile, GAS_BACKUP_URL } from './dataIO';
+import { createBackup, downloadBackup, parseBackupFile } from './dataIO';
 import {
   INITIAL_EXERCISES,
   REST_TIME_SECONDS,
@@ -54,16 +54,11 @@ const FitTracker: React.FC = () => {
     return saved ? JSON.parse(saved) : [];
   });
 
-  const [userEmail, setUserEmail] = useState<string>(() =>
-    localStorage.getItem('fittracker_email') || ''
-  );
-
   const [unit, setUnit] = useState<Unit>('KG');
   const [activeTab, setActiveTab] = useState<ViewType>('GUIDED');
   const [timerEnd, setTimerEnd] = useState<number | null>(null);
   const [showBodyModal, setShowBodyModal] = useState(isFirstTime);
   const [showSettings, setShowSettings] = useState(false);
-  const [isSyncing, setIsSyncing] = useState(false);
   const [ttsEnabled, setTtsEnabled] = useState<boolean>(() => {
     const saved = localStorage.getItem('fittracker_tts');
     return saved !== null ? JSON.parse(saved) : false;
@@ -101,10 +96,6 @@ const FitTracker: React.FC = () => {
     localStorage.setItem('fittracker_periodization', JSON.stringify(periodizationEnabled));
   }, [periodizationEnabled]);
 
-  useEffect(() => {
-    localStorage.setItem('fittracker_email', userEmail);
-  }, [userEmail]);
-
   const todayStr = getTodayDateString();
   const stats = useMemo(() =>
     getDailyStats(weightSessions, cardioRecords, bodyData, todayStr),
@@ -121,21 +112,6 @@ const FitTracker: React.FC = () => {
     alert('備份檔已下載！');
   };
 
-  const handleEmailBackup = async () => {
-    if (!userEmail) return;
-    setIsSyncing(true);
-    try {
-      const backup = createBackup(bodyData, exercises, weightSessions, cardioRecords);
-      await emailBackup(userEmail, backup);
-      alert(`備份已寄送至 ${userEmail}！`);
-    } catch (e) {
-      console.error(e);
-      alert(`寄送失敗：${(e as Error).message}`);
-    } finally {
-      setIsSyncing(false);
-    }
-  };
-
   const handleImport = async (file: File) => {
     try {
       const backup = await parseBackupFile(file);
@@ -148,8 +124,6 @@ const FitTracker: React.FC = () => {
       alert(`匯入失敗：${(e as Error).message}`);
     }
   };
-
-  const hasEmailConfig = !!GAS_BACKUP_URL;
 
   return (
     <div className="min-h-screen bg-slate-50 flex flex-col pb-10 pt-16 relative">
@@ -169,9 +143,6 @@ const FitTracker: React.FC = () => {
               </h1>
               <div className="flex items-center gap-1.5 mt-1">
                 <p className="text-[9px] font-bold text-slate-500 uppercase tracking-widest">{todayStr}</p>
-                {isSyncing && (
-                  <div className="w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse"></div>
-                )}
               </div>
             </div>
           </div>
@@ -250,14 +221,9 @@ const FitTracker: React.FC = () => {
       {
         showSettings && (
           <SettingsModal
-            userEmail={userEmail}
-            setUserEmail={setUserEmail}
             onClose={() => setShowSettings(false)}
             onDownload={handleDownload}
-            onEmailBackup={handleEmailBackup}
             onImport={handleImport}
-            isSyncing={isSyncing}
-            hasEmailConfig={hasEmailConfig}
             ttsEnabled={ttsEnabled}
             setTtsEnabled={setTtsEnabled}
             periodizationEnabled={periodizationEnabled}

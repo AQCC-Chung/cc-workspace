@@ -3,14 +3,9 @@ import React, { useRef, useState } from 'react';
 import { testGeminiConnection } from '../../../utils/gemini';
 
 interface Props {
-  userEmail: string;
-  setUserEmail: (email: string) => void;
   onClose: () => void;
   onDownload: () => void;
-  onEmailBackup: () => void;
   onImport: (file: File) => void;
-  isSyncing: boolean;
-  hasEmailConfig: boolean;
   ttsEnabled: boolean;
   setTtsEnabled: (v: boolean) => void;
   periodizationEnabled: boolean;
@@ -21,14 +16,9 @@ interface Props {
 }
 
 const SettingsModal: React.FC<Props> = ({
-  userEmail,
-  setUserEmail,
   onClose,
   onDownload,
-  onEmailBackup,
   onImport,
-  isSyncing,
-  hasEmailConfig,
   ttsEnabled,
   setTtsEnabled,
   periodizationEnabled,
@@ -195,34 +185,6 @@ const SettingsModal: React.FC<Props> = ({
               <span className="text-[10px] text-indigo-400">匯出 JSON 到裝置</span>
             </div>
           </button>
-
-          <div className="space-y-2">
-            <div className="space-y-1.5">
-              <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">Email 地址</label>
-              <input
-                type="email"
-                value={userEmail}
-                onChange={(e) => setUserEmail(e.target.value)}
-                placeholder="your@gmail.com"
-                className="w-full bg-slate-50 border-2 border-slate-100 p-3 rounded-2xl text-xs font-bold text-slate-600 focus:outline-none focus:border-indigo-500 transition-all"
-              />
-            </div>
-            <button
-              disabled={isSyncing || !userEmail || !hasEmailConfig}
-              onClick={onEmailBackup}
-              className="w-full flex items-center gap-3 p-4 bg-emerald-50 rounded-2xl hover:bg-emerald-100 transition-all disabled:opacity-40"
-            >
-              <span className="text-lg">📧</span>
-              <div className="text-left">
-                <span className="text-xs font-black text-emerald-700 block">
-                  {isSyncing ? '寄送中...' : 'Email 備份'}
-                </span>
-                <span className="text-[10px] text-emerald-400">
-                  {hasEmailConfig ? '寄送備份到你的信箱' : '備份 API 尚未設定'}
-                </span>
-              </div>
-            </button>
-          </div>
 
           <button
             onClick={() => fileInputRef.current?.click()}

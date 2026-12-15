@@ -17,9 +17,6 @@ export interface FitTrackerBackup {
     cardioRecords: CardioRecord[];
 }
 
-// ─── GAS Backup Config ──────────────────────────────────────────
-export const GAS_BACKUP_URL = 'https://script.google.com/macros/s/AKfycbzIrZVTbwXIig_Xd3_rkZgr9j8W-IalCWie7Mv8JpucVasEqitcopw3WXPRVHl339aU/exec';
-
 // ─── Export ──────────────────────────────────────────────────
 
 export function createBackup(
@@ -52,43 +49,6 @@ export function downloadBackup(backup: FitTrackerBackup): void {
     a.click();
     document.body.removeChild(a);
     URL.revokeObjectURL(url);
-}
-
-// ─── Email ───────────────────────────────────────────────────
-
-export async function emailBackup(
-    email: string,
-    backup: FitTrackerBackup
-): Promise<void> {
-    if (!GAS_BACKUP_URL) {
-        throw new Error('GAS Backup API 網址尚未設定。');
-    }
-
-    const dateStr = new Date().toISOString().split('T')[0];
-
-    // We send payload as text/plain to bypass CORS preflight issues with GAS.
-    const payload = {
-        email: email,
-        date: dateStr,
-        backupData: backup
-    };
-
-    const response = await fetch(GAS_BACKUP_URL, {
-        method: 'POST',
-        headers: {
-            'Content-Type': 'text/plain;charset=utf-8',
-        },
-        body: JSON.stringify(payload)
-    });
-
-    if (!response.ok) {
-        throw new Error(`伺服器錯誤: ${response.status}`);
-    }
-
-    const result = await response.json();
-    if (result.status === 'error') {
-        throw new Error(`API回傳錯誤: ${result.message}`);
-    }
 }
 
 // ─── Import ──────────────────────────────────────────────────
