@@ -3,7 +3,7 @@ import {
   LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer,
   BarChart, Bar, CartesianGrid,
 } from 'recharts';
-import { SEED_TEMPLATES } from './seedData';
+import { EXTRA_EXERCISES, SEED_TEMPLATES } from './seedData';
 import type {
   ScheduledSession, SetRecord, SetType, Template, TemplateExercise, WorkoutSession,
 } from './types';
@@ -27,6 +27,9 @@ const SET_TYPE_LABEL: Record<SetType, string> = {
 const ALL_EXERCISES: TemplateExercise[] = (() => {
   const map = new Map<string, TemplateExercise>();
   for (const t of SEED_TEMPLATES) for (const e of t.exercises) {
+    if (!map.has(e.exerciseSlug)) map.set(e.exerciseSlug, e);
+  }
+  for (const e of EXTRA_EXERCISES) {
     if (!map.has(e.exerciseSlug)) map.set(e.exerciseSlug, e);
   }
   return [...map.values()];
@@ -254,7 +257,10 @@ const GuidedWorkout: React.FC = () => {
     if (!active) return;
     updateActive((s) => {
       const plan = s.plan.map((e, i) => i === s.cursorExercise
-        ? { ...JSON.parse(JSON.stringify(replacement)) as TemplateExercise, sortOrder: e.sortOrder }
+        ? prefillPlanFromHistory(
+          [{ ...JSON.parse(JSON.stringify(replacement)) as TemplateExercise, sortOrder: e.sortOrder }],
+          sessions,
+        )[0]
         : e);
       return { ...s, plan, cursorSet: 0 };
     });

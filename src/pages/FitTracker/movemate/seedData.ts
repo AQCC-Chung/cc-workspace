@@ -1,4 +1,4 @@
-import type { Template } from './types';
+import type { Template, TemplateExercise } from './types';
 
 // 由 MoveMate 連接器 get_workout_details 於 2026-12-14 讀出之現況產生，勿手改數值；
 // 課表調整經聊天指示後同步更新此檔與 Supabase。
@@ -1517,4 +1517,27 @@ export const SEED_TEMPLATES: Template[] = [
       }
     ]
   }
+];
+
+
+/** 課表外備選動作（換動作清單用，不屬於任何模板） */
+export const EXTRA_EXERCISES: TemplateExercise[] = [
+  {
+    exerciseSlug: 'machine-crunch',
+    nameEn: 'Machine Crunch',
+    nameZh: '器械捲腹',
+    category: 'Core',
+    notesZh: '器械捲腹｜2026-12-13 續練替代健腹輪使用，60kg',
+    tempo: '',
+    restSeconds: 60,
+    supersetGroup: null,
+    sortOrder: 999,
+    sets: Array.from({ length: 4 }, () => ({
+      targetReps: 12,
+      targetWeightKg: 60,
+      targetWeightLeftKg: null,
+      targetWeightRightKg: null,
+      targetDurationSec: null,
+    })),
+  },
 ];
