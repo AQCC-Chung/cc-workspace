@@ -11,20 +11,11 @@ import {
 } from '../movemate/settings';
 import { flushSyncQueue, loadQueue } from '../movemate/store';
 import { getSupabase } from '../movemate/supabaseClient';
-import { BODYWEIGHT_KG } from '../movemate/library';
+import { loadProfile, saveProfile, type UserProfile } from '../movemate/profile';
+import {
+  backendSetupLink, clearBackendConfig, getBackendConfig, saveBackendConfig,
+} from '../movemate/supabaseClient';
 
-/**
- * 體態數據快照：來源「健康｜核心運算」體重／設定分頁，2026-12-16 查證。
- * 網頁無試算表讀取權限，此處為唯讀顯示；熱量計算以試算表公式為準。
- * 數字更新時由 Muse 同步修改此常數並部署。
- */
-const BODY_SNAPSHOT = {
-  weightKg: BODYWEIGHT_KG,
-  weightDate: '2026-12-14',
-  heightCm: 175,
-  age: 31,
-  checkedAt: '2026-12-16',
-};
 
 interface Props {
   onClose: () => void;
@@ -68,6 +59,42 @@ const SettingsModal: React.FC<Props> = ({ onClose, onDownload, onImport }) => {
   const [queueCount, setQueueCount] = useState<number>(() => loadQueue().length);
   const [syncMsg, setSyncMsg] = useState('');
   const [syncing, setSyncing] = useState(false);
+  const [profile, setProfile] = useState<UserProfile>(() => loadProfile());
+  const [profileMsg, setProfileMsg] = useState('');
+  const backend = getBackendConfig();
+  const [backendUrl, setBackendUrl] = useState(backend?.custom ? backend.url : '');
+  const [backendKey, setBackendKey] = useState(backend?.custom ? backend.anonKey : '');
+  const [backendMsg, setBackendMsg] = useState('');
+
+  const handleSaveProfile = async () => {
+    saveProfile(profile);
+    // 同步至 Supabase profiles 表（表未建立時靜默略過，本機已生效）
+    try {
+      const supabase = getSupabase();
+      const { data } = supabase ? await supabase.auth.getUser() : { data: { user: null } };
+      if (supabase && data.user) {
+        await supabase.from('profiles').upsert({
+          user_id: data.user.id,
+          body_weight_kg: profile.bodyWeightKg,
+          height_cm: profile.heightCm,
+          age: profile.age,
+          sex: profile.sex,
+          goal: profile.goal,
+          session_minutes: profile.sessionMinutes,
+          experience: profile.experience,
+          equipment: profile.equipment,
+          avoid: profile.avoid,
+          focus: profile.focus,
+          cardio: profile.cardio,
+          training_days: profile.trainingDays,
+          training_time: profile.trainingTime,
+        });
+      }
+    } catch {
+      // 本機已儲存
+    }
+    setProfileMsg('已儲存，輔助／自體重負荷計算即時生效');
+  };
 
   useEffect(() => {
     const supabase = getSupabase();
@@ -209,27 +236,97 @@ const SettingsModal: React.FC<Props> = ({ onClose, onDownload, onImport }) => {
           </button>
         </div>
 
-        {/* Body Data (read-only snapshot from core sheet) */}
+        {/* Profile (parameterized) */}
         <div className="bg-white p-5 rounded-3xl shadow-sm border border-slate-100 space-y-3">
-          <p className="text-[10px] font-black text-indigo-400 uppercase tracking-widest ml-1">體態數據</p>
+          <p className="text-[10px] font-black text-indigo-400 uppercase tracking-widest ml-1">個人檔案</p>
           <div className="grid grid-cols-3 gap-3">
-            {[
-              { label: '體重 (kg)', value: BODY_SNAPSHOT.weightKg },
-              { label: '身高 (cm)', value: BODY_SNAPSHOT.heightCm },
-              { label: '年齡 (y)', value: BODY_SNAPSHOT.age },
-            ].map((item) => (
-              <div key={item.label} className="space-y-1">
-                <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">{item.label}</p>
-                <p className="w-full bg-slate-50 border-2 border-slate-100 p-3 rounded-2xl text-sm font-black text-slate-700 text-center">
-                  {item.value}
-                </p>
+            {([
+              { label: '體重 (kg)', key: 'bodyWeightKg', step: '0.1' },
+              { label: '身高 (cm)', key: 'heightCm', step: '1' },
+              { label: '年齡 (y)', key: 'age', step: '1' },
+            ] as const).map((item) => (
+              <div key={item.key} className="space-y-1">
+                <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">{item.label}</label>
+                <input
+                  type="number"
+                  inputMode="decimal"
+                  step={item.step}
+                  value={profile[item.key] || ''}
+                  onChange={(e) => setProfile({ ...profile, [item.key]: Number(e.target.value) })}
+                  className="w-full bg-slate-50 border-2 border-slate-100 p-3 rounded-2xl text-sm font-black text-slate-700 focus:outline-none focus:border-indigo-500 transition-all text-center"
+                />
               </div>
             ))}
           </div>
           <p className="text-[10px] text-slate-400 ml-1">
-            來源：健康｜核心運算，體重為 {BODY_SNAPSHOT.weightDate} 最新量測（{BODY_SNAPSHOT.checkedAt} 查證）。
-            唯讀顯示，熱量計算以試算表公式為準；量測更新後由 Muse 同步此處。
+            體重用於輔助引體與自體重動作的實際負荷計算；熱量計算以試算表公式為準。
           </p>
+          <button
+            onClick={() => void handleSaveProfile()}
+            className="w-full p-3 bg-indigo-600 text-white rounded-2xl text-xs font-black"
+          >
+            儲存個人檔案
+          </button>
+          {profileMsg && <p className="text-[10px] font-black text-emerald-600 ml-1">{profileMsg}</p>}
+        </div>
+
+        {/* Backend Connection (bring your own Supabase) */}
+        <div className="bg-white p-5 rounded-3xl shadow-sm border border-slate-100 space-y-3">
+          <p className="text-[10px] font-black text-indigo-400 uppercase tracking-widest ml-1">後端連線</p>
+          <p className="text-[10px] text-slate-400 ml-1">
+            目前：{backend?.custom ? `自訂後端 ${backend.url}` : '預設後端'}。
+            填入自己的 Supabase Project URL 與 anon key 後，資料存入自己的專案（anon key 為公開金鑰，保護靠 RLS）。
+          </p>
+          <input
+            value={backendUrl}
+            onChange={(e) => setBackendUrl(e.target.value)}
+            placeholder="Supabase Project URL"
+            className="w-full bg-slate-50 border-2 border-slate-100 p-3 rounded-2xl text-xs font-bold text-slate-700 focus:outline-none focus:border-indigo-500"
+          />
+          <input
+            value={backendKey}
+            onChange={(e) => setBackendKey(e.target.value)}
+            placeholder="anon key"
+            className="w-full bg-slate-50 border-2 border-slate-100 p-3 rounded-2xl text-xs font-bold text-slate-700 focus:outline-none focus:border-indigo-500"
+          />
+          <div className="flex gap-2">
+            <button
+              onClick={() => {
+                if (!backendUrl.trim() || !backendKey.trim()) {
+                  setBackendMsg('URL 與 anon key 都要填');
+                  return;
+                }
+                saveBackendConfig(backendUrl, backendKey);
+                setBackendMsg('已儲存，重新整理後連到自訂後端');
+              }}
+              className="flex-1 p-3 bg-indigo-600 text-white rounded-2xl text-xs font-black"
+            >
+              儲存後端設定
+            </button>
+            <button
+              onClick={() => {
+                clearBackendConfig();
+                setBackendUrl('');
+                setBackendKey('');
+                setBackendMsg('已清除，重新整理後回到預設後端');
+              }}
+              className="flex-1 p-3 bg-slate-100 text-slate-600 rounded-2xl text-xs font-black"
+            >
+              回到預設
+            </button>
+          </div>
+          {backendUrl.trim() && backendKey.trim() && (
+            <button
+              onClick={() => {
+                void navigator.clipboard?.writeText(backendSetupLink(backendUrl.trim(), backendKey.trim()));
+                setBackendMsg('設定連結已複製，對方點開即自動填入');
+              }}
+              className="w-full p-3 bg-indigo-50 text-indigo-700 rounded-2xl text-xs font-black"
+            >
+              複製設定連結（給其他裝置／使用者）
+            </button>
+          )}
+          {backendMsg && <p className="text-[10px] font-black text-emerald-600 ml-1">{backendMsg}</p>}
         </div>
 
         {/* Data Section */}

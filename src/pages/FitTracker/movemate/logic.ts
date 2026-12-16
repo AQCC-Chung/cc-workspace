@@ -1,5 +1,6 @@
 import type { PlannedSet, ScheduledSession, SetRecord, SyncOp, TemplateExercise, WorkoutSession } from './types';
 import { effectiveLoadKg } from './library';
+import { loadBodyWeightKg } from './profile';
 
 /** 4+1 制：週一胸、週二背、週四腿、週五肩手、週六 Weak Points 選修；週三、週日休。 */
 export const WEEKLY_PLAN: Record<number, { templateSlug: string; optional: boolean }> = {
@@ -23,13 +24,15 @@ export function generateSchedule(
   from: Date,
   weeks: number,
   existingKeys: Set<string> = new Set(),
+  weeklyPlan: Record<number, { templateSlug: string; optional: boolean }> = WEEKLY_PLAN,
+  trainingTime = '19:00',
 ): ScheduledSession[] {
   const out: ScheduledSession[] = [];
   const start = new Date(from.getFullYear(), from.getMonth(), from.getDate());
   for (let i = 0; i < weeks * 7; i++) {
     const d = new Date(start);
     d.setDate(start.getDate() + i);
-    const plan = WEEKLY_PLAN[d.getDay()];
+    const plan = weeklyPlan[d.getDay()];
     if (!plan) continue;
     const date = toLocalISODate(d);
     const key = `${date}|${plan.templateSlug}`;
@@ -37,7 +40,7 @@ export function generateSchedule(
     out.push({
       id: `sched-${date}-${plan.templateSlug}`,
       templateSlug: plan.templateSlug,
-      scheduledFor: `${date}T19:00:00`,
+      scheduledFor: `${date}T${trainingTime}:00`,
       optional: plan.optional,
       status: 'planned',
     });
@@ -68,7 +71,7 @@ export function effectiveWeightKg(s: SetRecord): number {
     return Math.round(((s.weightLeftKg ?? 0) + (s.weightRightKg ?? 0)) * 10) / 10;
   }
   // 輔助引體：實際負荷＝體重－輔助重量；自體重動作：體重＋額外負重
-  return effectiveLoadKg(s.exerciseSlug, s.weightKg);
+  return effectiveLoadKg(s.exerciseSlug, s.weightKg, loadBodyWeightKg());
 }
 
 export function setVolumeKg(s: SetRecord): number {

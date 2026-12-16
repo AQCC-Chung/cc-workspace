@@ -19,8 +19,9 @@ import {
 import { getSupabase, isSupabaseConfigured } from './supabaseClient';
 import { loadEffectsEnabled } from './effects';
 import { loadAutoFinishMin, loadRestVibrate, loadShowRpe } from './settings';
+import { loadBodyWeightKg, loadProfile, weeklyPlanFromProfile } from './profile';
 import {
-  BODYWEIGHT_KG, MUSCLE_GROUPS, buildLibrary, similarExercises, toTemplateExercise,
+  MUSCLE_GROUPS, buildLibrary, similarExercises, toTemplateExercise,
   weightModeForSlug,
   type LibraryExercise, type MuscleGroup,
 } from './library';
@@ -87,12 +88,13 @@ const ALL_EXERCISES: TemplateExercise[] = (() => {
 
 const LIBRARY: LibraryExercise[] = buildLibrary(ALL_EXERCISES);
 
-function templateBySlug(slug: string): Template {
-  return SEED_TEMPLATES.find((t) => t.slug === slug) ?? SEED_TEMPLATES[0];
+function findTemplate(list: Template[], slug: string): Template {
+  return list.find((t) => t.slug === slug) ?? list[0] ?? SEED_TEMPLATES[0];
 }
 
 const GuidedWorkout: React.FC = () => {
   const [tab, setTab] = useState<Tab>('today');
+  const [templates, setTemplates] = useState<Template[]>(SEED_TEMPLATES);
   const [sessions, setSessions] = useState<WorkoutSession[]>(() => loadSessions());
   const [schedule, setSchedule] = useState<ScheduledSession[]>(() => loadSchedule());
   const [queueCount, setQueueCount] = useState<number>(() => loadQueue().length);
@@ -124,7 +126,10 @@ const GuidedWorkout: React.FC = () => {
   useEffect(() => {
     setSchedule((prev) => {
       const keys = new Set(prev.map(scheduleKey));
-      const added = generateSchedule(new Date(), 4, keys);
+      const profile = loadProfile();
+      const added = generateSchedule(
+        new Date(), 4, keys, weeklyPlanFromProfile(profile), profile.trainingTime,
+      );
       if (!added.length) return prev;
       const next = [...prev, ...added].sort((a, b) => a.scheduledFor.localeCompare(b.scheduledFor));
       saveSchedule(next);
@@ -140,6 +145,38 @@ const GuidedWorkout: React.FC = () => {
       await tryFlush();
       const merged = await pullRemoteSessions(loadSessions());
       if (merged) setSessions(merged);
+      // 課表改讀資料庫 templates（參數化）；無資料時維持內建範例課表
+      try {
+        const { data: tplRows } = await supabase
+          .from('templates').select('*').order('slug');
+        if (tplRows?.length) {
+          const { data: exRows } = await supabase
+            .from('template_exercises').select('*').order('sort_order');
+          const loaded: Template[] = tplRows.map((t) => ({
+            slug: t.slug,
+            title: t.title,
+            titleZh: t.title_zh,
+            movemateWorkoutId: t.movemate_workout_id ?? '',
+            exercises: (exRows ?? [])
+              .filter((e) => e.template_id === t.id)
+              .map((e) => ({
+                exerciseSlug: e.exercise_slug,
+                nameEn: e.name_en,
+                nameZh: e.name_zh,
+                category: e.category ?? '',
+                notesZh: e.notes_zh ?? '',
+                tempo: e.tempo ?? '',
+                restSeconds: e.rest_seconds,
+                supersetGroup: e.superset_group,
+                sortOrder: e.sort_order,
+                sets: e.planned_sets ?? [],
+              })),
+          })).filter((t) => t.exercises.length > 0);
+          if (loaded.length) setTemplates(loaded);
+        }
+      } catch {
+        // 讀不到課表維持內建範例
+      }
     };
     supabase.auth.getUser().then(({ data }) => {
       setUserEmail(data.user?.email ?? null);
@@ -188,7 +225,7 @@ const GuidedWorkout: React.FC = () => {
   }, []);
 
   const startSession = (templateSlug: string, scheduledId: string | null) => {
-    const t = templateBySlug(templateSlug);
+    const t = findTemplate(templates, templateSlug);
     const session: WorkoutSession = {
       id: uuid(),
       templateSlug: t.slug,
@@ -625,7 +662,7 @@ const GuidedWorkout: React.FC = () => {
       {tab === 'today' && !active && (
         <div className="space-y-3">
           <div className="grid grid-cols-2 gap-2">
-            {SEED_TEMPLATES.map((t) => (
+            {templates.map((t) => (
               <button key={t.slug} onClick={() => startSession(t.slug, null)}
                 className="rounded-2xl bg-white border border-slate-200 p-4 text-left shadow-sm">
                 <p className="font-black text-slate-800">{t.titleZh}</p>
@@ -638,7 +675,7 @@ const GuidedWorkout: React.FC = () => {
             <div key={s.id} className="flex items-center justify-between rounded-2xl bg-white border border-slate-200 p-3">
               <div>
                 <p className="font-black text-slate-800">
-                  {s.scheduledFor.slice(0, 10)} {templateBySlug(s.templateSlug).titleZh}
+                  {s.scheduledFor.slice(0, 10)} {findTemplate(templates, s.templateSlug).titleZh}
                   {s.optional && <span className="ml-2 text-xs text-amber-600">選修</span>}
                 </p>
                 <p className="text-xs font-bold text-slate-400">{s.status === 'completed' ? '已完成' : '待練'}</p>
@@ -703,12 +740,12 @@ const GuidedWorkout: React.FC = () => {
             </div>
             {weightModeForSlug(curExercise.exerciseSlug) === 'assisted' && (
               <p className="text-xs font-bold text-amber-600">
-                輔助重量越大越輕鬆；實際負荷＝體重 {BODYWEIGHT_KG}kg－輔助重量，進步是輔助越來越少。
+                輔助重量越大越輕鬆；實際負荷＝體重 {loadBodyWeightKg()}kg－輔助重量，進步是輔助越來越少。
               </p>
             )}
             {weightModeForSlug(curExercise.exerciseSlug) === 'bodyweight' && (
               <p className="text-xs font-bold text-slate-400">
-                自體重動作：填額外負重，純自體重填 0；實際負荷＝體重 {BODYWEIGHT_KG}kg＋額外負重。
+                自體重動作：填額外負重，純自體重填 0；實際負荷＝體重 {loadBodyWeightKg()}kg＋額外負重。
               </p>
             )}
             <div className="flex gap-2 items-center flex-wrap">

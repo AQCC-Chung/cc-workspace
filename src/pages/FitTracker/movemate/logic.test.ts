@@ -7,6 +7,7 @@ import {
 } from './logic';
 import type { PlannedSet, SetRecord, SyncOp, TemplateExercise, WorkoutSession } from './types';
 import { buildLibrary, effectiveLoadKg, similarExercises, toTemplateExercise } from './library';
+import { DEFAULT_PROFILE, weeklyPlanFromProfile } from './profile';
 
 function makePlan(sets: PlannedSet[]): TemplateExercise[] {
   return [{
@@ -275,5 +276,36 @@ describe('輔助與自體重重量語意', () => {
   it('一般動作不變', () => {
     expect(effectiveLoadKg('barbell-row', 60)).toBe(60);
     expect(effectiveLoadKg('dumbbell-one-arm-row', null)).toBe(0);
+  });
+});
+
+describe('參數化 profile', () => {
+  it('預設 profile 維持 Frank 現行 4+1 與體重', () => {
+    expect(DEFAULT_PROFILE.bodyWeightKg).toBe(69.9);
+    const plan = weeklyPlanFromProfile(DEFAULT_PROFILE);
+    expect(plan[1].templateSlug).toBe('chest-biceps');
+    expect(plan[6].optional).toBe(true);
+    expect(plan[3]).toBeUndefined();
+  });
+  it('自訂訓練日產生對應排程', () => {
+    const custom = {
+      ...DEFAULT_PROFILE,
+      trainingDays: [
+        { weekday: 2, templateSlug: 'full-body-a', optional: false },
+        { weekday: 5, templateSlug: 'full-body-b', optional: false },
+      ],
+      trainingTime: '07:30',
+    };
+    const result = generateSchedule(
+      new Date(2026, 11, 14), 1, new Set(),
+      weeklyPlanFromProfile(custom), custom.trainingTime,
+    );
+    expect(result.map((s) => s.scheduledFor)).toEqual([
+      '2026-12-15T07:30:00', '2026-12-18T07:30:00',
+    ]);
+  });
+  it('輔助負荷依個人體重計算', () => {
+    expect(effectiveLoadKg('assisted-pull-up', 25, 80)).toBe(55);
+    expect(effectiveLoadKg('pull-up', 10, 60)).toBe(70);
   });
 });

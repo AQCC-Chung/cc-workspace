@@ -37,12 +37,12 @@ export function weightModeForSlug(slug: string): WeightMode {
 }
 
 /** 把輸入的重量換算成實際負荷（kg）。 */
-export function effectiveLoadKg(slug: string, enteredKg: number | null): number {
+export function effectiveLoadKg(slug: string, enteredKg: number | null, bodyWeightKg: number = BODYWEIGHT_KG): number {
   const mode = weightModeForSlug(slug);
   const raw = mode === 'assisted'
-    ? Math.max(0, BODYWEIGHT_KG - (enteredKg ?? 0))
+    ? Math.max(0, bodyWeightKg - (enteredKg ?? 0))
     : mode === 'bodyweight'
-      ? BODYWEIGHT_KG + (enteredKg ?? 0)
+      ? bodyWeightKg + (enteredKg ?? 0)
       : enteredKg ?? 0;
   // 四捨五入至 0.1kg，避免 69.9-25=44.900000000000006 之類浮點顯示
   return Math.round(raw * 10) / 10;
