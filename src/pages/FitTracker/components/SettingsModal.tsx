@@ -1,6 +1,7 @@
 
 import React, { useRef, useState } from 'react';
 import { testGeminiConnection } from '../../../utils/gemini';
+import { loadEffectsEnabled, saveEffectsEnabled } from '../movemate/effects';
 
 interface Props {
   onClose: () => void;
@@ -30,6 +31,14 @@ const SettingsModal: React.FC<Props> = ({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [quotaStatus, setQuotaStatus] = useState<'idle' | 'checking' | 'ok' | 'error'>('idle');
   const [quotaMsg, setQuotaMsg] = useState('');
+  const [effectsEnabled, setEffectsEnabled] = useState<boolean>(() => loadEffectsEnabled());
+
+  const toggleEffects = () => {
+    setEffectsEnabled((prev) => {
+      saveEffectsEnabled(!prev);
+      return !prev;
+    });
+  };
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -132,6 +141,28 @@ const SettingsModal: React.FC<Props> = ({
               className={`w-12 h-7 rounded-full transition-all relative ${periodizationEnabled ? 'bg-indigo-600' : 'bg-slate-300'}`}
             >
               <div className={`w-5 h-5 bg-white rounded-full shadow absolute top-1 transition-all ${periodizationEnabled ? 'left-6' : 'left-1'}`} />
+            </button>
+          </div>
+        </div>
+
+        {/* Guided Workout Effects */}
+        <div className="bg-white p-5 rounded-3xl shadow-sm border border-slate-100 space-y-4">
+          <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">引導訓練</p>
+          <div className="flex items-center justify-between bg-slate-50 p-4 rounded-2xl">
+            <div className="flex items-center gap-3">
+              <span className="text-lg">✨</span>
+              <div>
+                <p className="text-xs font-black text-slate-700">完成效果</p>
+                <p className="text-[10px] text-slate-400">每組閃亮、動作完成鼓勵語、完成訓練掌聲</p>
+              </div>
+            </div>
+            <button
+              onClick={toggleEffects}
+              aria-pressed={effectsEnabled}
+              aria-label="切換引導訓練完成效果"
+              className={`w-12 h-7 rounded-full transition-all relative ${effectsEnabled ? 'bg-indigo-600' : 'bg-slate-300'}`}
+            >
+              <div className={`w-5 h-5 bg-white rounded-full shadow absolute top-1 transition-all ${effectsEnabled ? 'left-6' : 'left-1'}`} />
             </button>
           </div>
         </div>

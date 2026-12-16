@@ -17,12 +17,56 @@ import {
   queueSessionSync, saveSchedule, saveSessions, uuid,
 } from './store';
 import { getSupabase, isSupabaseConfigured } from './supabaseClient';
+import { loadEffectsEnabled } from './effects';
 
 type Tab = 'today' | 'history' | 'progress';
 
 const SET_TYPE_LABEL: Record<SetType, string> = {
   warmup: '暖身', normal: '正式', failure: '力竭', drop: '遞減',
 };
+
+// 完成這組的 ✨ 效果：粒子位移（px）與延遲，固定陣列避免每次 render 亂跳
+const SPARKLES: { dx: number; dy: number; delay: number; size: number; char: string }[] = [
+  { dx: -90, dy: -46, delay: 0, size: 18, char: '✨' },
+  { dx: -52, dy: -68, delay: 40, size: 14, char: '✦' },
+  { dx: -14, dy: -78, delay: 0, size: 20, char: '✨' },
+  { dx: 26, dy: -70, delay: 60, size: 13, char: '✦' },
+  { dx: 64, dy: -56, delay: 20, size: 17, char: '✨' },
+  { dx: 96, dy: -30, delay: 50, size: 13, char: '✦' },
+  { dx: -104, dy: -8, delay: 70, size: 12, char: '✦' },
+  { dx: 108, dy: 4, delay: 10, size: 15, char: '✨' },
+  { dx: -38, dy: -34, delay: 90, size: 11, char: '✦' },
+  { dx: 44, dy: -26, delay: 80, size: 12, char: '✨' },
+];
+
+// 每完成一個動作的鼓勵語，依動作順序輪替不重複
+const ENCOURAGEMENTS: string[] = [
+  '漂亮，這個動作拿下了，節奏保持住！',
+  '穩！照這個狀態往下一個動作推進。',
+  '做得好，肌肉已經熱開了，繼續！',
+  '這一關過了，下一關一樣穩穩來。',
+  '很好，呼吸調整一下，準備下一個動作。',
+  '進度在走，你的狀態比想像中好，繼續！',
+  '完成！不要停太久，趁熱打鐵。',
+  '紮實的一組組累積起來了，往下一個邁進。',
+  '漂亮收尾，下一個動作也這樣處理。',
+  '很好，這就是訓練該有的樣子，繼續！',
+  '又完成一個，離收工越來越近了。',
+  '穩住核心、保持專注，下一個動作開始！',
+];
+
+// 完成訓練的 👏：水平位置（%）、延遲、大小，固定陣列
+const CLAPS: { left: number; delay: number; size: number }[] = [
+  { left: 4, delay: 0, size: 30 }, { left: 12, delay: 180, size: 24 },
+  { left: 20, delay: 60, size: 36 }, { left: 28, delay: 300, size: 26 },
+  { left: 36, delay: 120, size: 32 }, { left: 44, delay: 420, size: 24 },
+  { left: 52, delay: 40, size: 38 }, { left: 60, delay: 240, size: 27 },
+  { left: 68, delay: 90, size: 33 }, { left: 76, delay: 360, size: 25 },
+  { left: 84, delay: 150, size: 35 }, { left: 92, delay: 480, size: 28 },
+  { left: 8, delay: 560, size: 26 }, { left: 24, delay: 640, size: 30 },
+  { left: 40, delay: 540, size: 25 }, { left: 56, delay: 700, size: 31 },
+  { left: 72, delay: 600, size: 26 }, { left: 88, delay: 740, size: 30 },
+];
 
 const ALL_EXERCISES: TemplateExercise[] = (() => {
   const map = new Map<string, TemplateExercise>();
@@ -51,7 +95,13 @@ const GuidedWorkout: React.FC = () => {
   const [swapOpen, setSwapOpen] = useState(false);
   const [historyOpenId, setHistoryOpenId] = useState<string | null>(null);
   const [trendSlug, setTrendSlug] = useState<string>(ALL_EXERCISES[0]?.exerciseSlug ?? '');
+  const [sparkleBurst, setSparkleBurst] = useState<number | null>(null);
+  const [clapBurst, setClapBurst] = useState<number | null>(null);
+  const [toast, setToast] = useState<{ id: number; title: string; body: string } | null>(null);
   const restTimer = useRef<number | null>(null);
+  const sparkleTimer = useRef<number | null>(null);
+  const clapTimer = useRef<number | null>(null);
+  const toastTimer = useRef<number | null>(null);
 
   const active = sessions.find((s) => s.status === 'active') ?? null;
   const completed = useMemo(
@@ -227,6 +277,26 @@ const GuidedWorkout: React.FC = () => {
       cursorSet: nextEx >= active.plan.length ? curExercise.sets.length : nextSet,
     };
     updateActive(() => updated);
+    if (loadEffectsEnabled()) {
+      setSparkleBurst(Date.now());
+      if (sparkleTimer.current) window.clearTimeout(sparkleTimer.current);
+      sparkleTimer.current = window.setTimeout(() => setSparkleBurst(null), 900);
+      // 完成一個動作（最後一組）→ 鼓勵語提示
+      if (nextSet >= curExercise.sets.length) {
+        const doneExercises = active.cursorExercise + 1;
+        const totalExercises = active.plan.length;
+        const nextExercise = active.plan[nextEx];
+        setToast({
+          id: Date.now(),
+          title: `✓ ${curExercise.nameZh} 完成（${doneExercises}／${totalExercises}）`,
+          body: nextExercise
+            ? `${ENCOURAGEMENTS[active.cursorExercise % ENCOURAGEMENTS.length]} 下一個：${nextExercise.nameZh}`
+            : '全部動作完成！按「完成訓練」收工，辛苦了！',
+        });
+        if (toastTimer.current) window.clearTimeout(toastTimer.current);
+        toastTimer.current = window.setTimeout(() => setToast(null), 4000);
+      }
+    }
     queueSessionSync(updated);
     setQueueCount(loadQueue().length);
     void tryFlush();
@@ -287,6 +357,12 @@ const GuidedWorkout: React.FC = () => {
     setQueueCount(loadQueue().length);
     void tryFlush();
     setRestLeft(null);
+    setToast(null);
+    if (loadEffectsEnabled()) {
+      setClapBurst(Date.now());
+      if (clapTimer.current) window.clearTimeout(clapTimer.current);
+      clapTimer.current = window.setTimeout(() => setClapBurst(null), 2600);
+    }
   };
 
   const signIn = async () => {
@@ -334,6 +410,45 @@ const GuidedWorkout: React.FC = () => {
 
   return (
     <div className="space-y-4">
+      <style>{`
+        @keyframes ft-sparkle-pop {
+          0% { opacity: 0; transform: translate(-50%, -50%) scale(0.4) rotate(0deg); }
+          25% { opacity: 1; }
+          100% { opacity: 0; transform: translate(calc(-50% + var(--dx)), calc(-50% + var(--dy))) scale(1.15) rotate(40deg); }
+        }
+        .ft-sparkle {
+          position: absolute; left: 50%; top: 50%; pointer-events: none; z-index: 10;
+          animation: ft-sparkle-pop 0.85s ease-out forwards;
+        }
+        @keyframes ft-clap-rise {
+          0% { opacity: 0; transform: translateY(0) scale(0.5) rotate(-8deg); }
+          15% { opacity: 1; }
+          100% { opacity: 0; transform: translateY(-72vh) scale(1.2) rotate(10deg); }
+        }
+        .ft-clap {
+          position: fixed; bottom: 6vh; pointer-events: none; z-index: 90;
+          animation: ft-clap-rise 1.9s ease-out forwards;
+        }
+        @keyframes ft-toast-in {
+          from { opacity: 0; transform: translateY(-10px) scale(0.97); }
+          to { opacity: 1; transform: translateY(0) scale(1); }
+        }
+        .ft-toast { animation: ft-toast-in 0.25s ease-out; }
+        @media (prefers-reduced-motion: reduce) { .ft-sparkle, .ft-clap { display: none; } }
+      `}</style>
+      {clapBurst !== null && CLAPS.map((clap, i) => (
+        <span key={`${clapBurst}-${i}`} className="ft-clap" aria-hidden="true"
+          style={{ left: `${clap.left}%`, fontSize: clap.size, animationDelay: `${clap.delay}ms` }}>
+          👏
+        </span>
+      ))}
+      {toast && (
+        <button key={toast.id} onClick={() => setToast(null)}
+          className="ft-toast fixed left-1/2 top-36 z-[80] w-[min(92vw,26rem)] -translate-x-1/2 rounded-2xl bg-slate-900/95 px-5 py-4 text-left shadow-2xl">
+          <p className="font-black text-emerald-300">{toast.title}</p>
+          <p className="mt-1 text-sm font-bold text-white">{toast.body}</p>
+        </button>
+      )}
       {/* 同步與登入狀態 */}
       <div className="rounded-2xl bg-white p-4 shadow-sm border border-slate-200 text-sm">
         {!isSupabaseConfigured() ? (
@@ -455,10 +570,23 @@ const GuidedWorkout: React.FC = () => {
                 onChange={(e) => setInput({ ...input, notes: e.target.value })}
                 className="flex-1 min-w-32 rounded-xl border border-slate-300 px-3 py-2 text-sm" />
             </div>
-            <button onClick={completeSet}
-              className="w-full rounded-2xl bg-indigo-600 py-4 font-black text-white text-lg">
-              完成這組
-            </button>
+            <div className="relative">
+              <button onClick={completeSet}
+                className="w-full rounded-2xl bg-indigo-600 py-4 font-black text-white text-lg active:scale-[0.99] transition-transform">
+                完成這組
+              </button>
+              {sparkleBurst !== null && SPARKLES.map((sp, i) => (
+                <span key={`${sparkleBurst}-${i}`} className="ft-sparkle" aria-hidden="true"
+                  style={{
+                    fontSize: sp.size,
+                    animationDelay: `${sp.delay}ms`,
+                    ['--dx' as string]: `${sp.dx}px`,
+                    ['--dy' as string]: `${sp.dy}px`,
+                  }}>
+                  {sp.char}
+                </span>
+              ))}
+            </div>
             <div className="flex gap-2">
               <button onClick={addSet} className="flex-1 rounded-xl bg-slate-100 py-2 font-black text-slate-600">加一組</button>
               <button onClick={() => setSwapOpen(!swapOpen)} className="flex-1 rounded-xl bg-slate-100 py-2 font-black text-slate-600">換動作</button>
