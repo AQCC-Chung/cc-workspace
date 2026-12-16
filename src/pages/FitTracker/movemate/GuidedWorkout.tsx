@@ -350,7 +350,8 @@ const GuidedWorkout: React.FC = () => {
     };
     let nextEx = active.cursorExercise;
     let nextSet = active.cursorSet + 1;
-    if (nextSet >= curExercise.sets.length) { nextEx += 1; nextSet = 0; }
+    const exerciseDone = nextSet >= curExercise.sets.length;
+    if (exerciseDone) { nextEx += 1; nextSet = 0; }
     const updated: WorkoutSession = {
       ...active,
       // 打勾後把本組重量與次數套入同動作後續空格
@@ -365,7 +366,7 @@ const GuidedWorkout: React.FC = () => {
       if (sparkleTimer.current) window.clearTimeout(sparkleTimer.current);
       sparkleTimer.current = window.setTimeout(() => setSparkleBurst(null), 900);
       // 完成一個動作（最後一組）→ 鼓勵語提示
-      if (nextSet >= curExercise.sets.length) {
+      if (exerciseDone) {
         const doneExercises = active.cursorExercise + 1;
         const totalExercises = active.plan.length;
         const nextExercise = active.plan[nextEx];
