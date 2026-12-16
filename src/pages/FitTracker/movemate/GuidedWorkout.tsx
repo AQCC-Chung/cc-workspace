@@ -8,9 +8,9 @@ import type {
   ScheduledSession, SetRecord, SetType, Template, TemplateExercise, WorkoutSession,
 } from './types';
 import {
-  computePRs, effectiveWeightKg, generateSchedule, lastSetsForExercise,
-  prefillPlanFromHistory, propagateSetToRemaining,
-  scheduleKey, sessionDurationMin, setVolumeKg, weeklyStats,
+  autoFinishEndedAt, computePRs, effectiveWeightKg, generateSchedule,
+  lastSetsForExercise, prefillPlanFromHistory, propagateSetToRemaining,
+  scheduleKey, sessionDurationMin, setVolumeKg, shouldAutoFinish, weeklyStats,
 } from './logic';
 import {
   flushSyncQueue, loadQueue, loadSchedule, loadSessions, pullRemoteSessions,
@@ -421,13 +421,12 @@ const GuidedWorkout: React.FC = () => {
     setSwapOpen(false);
   };
 
-  const finishSession = () => {
-    if (!active) return;
-    if (!window.confirm(`完成訓練？共 ${active.sets.length} 組。`)) return;
-    const done: WorkoutSession = {
-      ...active, status: 'completed', endedAt: new Date().toISOString(),
-    };
-    persist(sessions.map((s) => (s.id === done.id ? done : s)));
+  const completeSession = useCallback((done: WorkoutSession, celebrate: boolean) => {
+    setSessions((prev) => {
+      const next = prev.map((s) => (s.id === done.id ? done : s));
+      saveSessions(next);
+      return next;
+    });
     if (done.scheduledId) {
       setSchedule((prev) => {
         const next = prev.map((sc) => sc.id === done.scheduledId
@@ -436,17 +435,56 @@ const GuidedWorkout: React.FC = () => {
         return next;
       });
     }
+    // 寫入 Supabase 後，Muse 的晚間同步排程會主動把彙總記錄到核心運算
     queueSessionSync(done);
     setQueueCount(loadQueue().length);
     void tryFlush();
     clearRest();
-    setToast(null);
-    if (loadEffectsEnabled()) {
+    if (celebrate && loadEffectsEnabled()) {
+      setToast(null);
       setClapBurst(Date.now());
       if (clapTimer.current) window.clearTimeout(clapTimer.current);
       clapTimer.current = window.setTimeout(() => setClapBurst(null), 2600);
     }
+  }, [clearRest, tryFlush]);
+
+  const finishSession = () => {
+    if (!active) return;
+    if (!window.confirm(`完成訓練？共 ${active.sets.length} 組。`)) return;
+    completeSession(
+      { ...active, status: 'completed', endedAt: new Date().toISOString() },
+      true,
+    );
   };
+
+  // 閒置自動結束：最後一筆紀錄後 30 分鐘無新增 → 結束時間定為最後一筆 +5 分鐘。
+  // 開頁、回到前景與每 15 秒檢查一次（鎖屏期間計時器凍結，回到畫面立即補判定）。
+  useEffect(() => {
+    const check = () => {
+      const current = loadSessions().find((s) => s.status === 'active');
+      if (!current || !shouldAutoFinish(current, Date.now())) return;
+      const endedAt = autoFinishEndedAt(current);
+      if (!endedAt) return;
+      completeSession({ ...current, status: 'completed', endedAt }, false);
+      setToast({
+        id: Date.now(),
+        title: '🏁 訓練已自動結束',
+        body: `最後一筆紀錄後 30 分鐘無新增，結束時間定為最後一筆後 5 分鐘（共 ${current.sets.length} 組）。數據已同步，Muse 會主動記錄到核心運算。`,
+      });
+      if (toastTimer.current) window.clearTimeout(toastTimer.current);
+      toastTimer.current = window.setTimeout(() => setToast(null), 6000);
+    };
+    check();
+    const timer = window.setInterval(check, 15000);
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') check();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [completeSession]);
 
   const signIn = async () => {
     const supabase = getSupabase();

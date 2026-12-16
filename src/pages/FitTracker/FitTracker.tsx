@@ -28,6 +28,8 @@ import CalendarView from './components/CalendarView';
 import Timer from './components/Timer';
 import SettingsModal from './components/SettingsModal';
 import GuidedWorkout from './movemate/GuidedWorkout';
+import { loadSessions } from './movemate/store';
+import { sessionElapsedSec } from './movemate/logic';
 
 const FitTracker: React.FC = () => {
   // Persistence states
@@ -102,6 +104,25 @@ const FitTracker: React.FC = () => {
     [weightSessions, cardioRecords, bodyData, todayStr]
   );
 
+  // 右上角累積時間：引導訓練第一筆紀錄起算、每秒更新；
+  // 閒置 30 分鐘封頂於最後一筆 +5 分鐘，按完成訓練則停在結束時間。
+  const [guidedElapsedSec, setGuidedElapsedSec] = useState(0);
+  useEffect(() => {
+    const tick = () => {
+      const now = Date.now();
+      const todaySessions = loadSessions().filter(
+        (s) => s.sets.length > 0 && s.startedAt.slice(0, 10) === todayStr,
+      );
+      setGuidedElapsedSec(
+        todaySessions.reduce((sum, s) => sum + sessionElapsedSec(s, now), 0),
+      );
+    };
+    tick();
+    const timer = window.setInterval(tick, 1000);
+    return () => window.clearInterval(timer);
+  }, [todayStr]);
+  const displayTimeSec = guidedElapsedSec > 0 ? guidedElapsedSec : stats.trainingTimeSeconds;
+
   const startRestTimer = useCallback(() => {
     setTimerEnd(Date.now() + REST_TIME_SECONDS * 1000);
   }, []);
@@ -154,7 +175,7 @@ const FitTracker: React.FC = () => {
             <div className="w-px h-8 bg-slate-800"></div>
             <div className="flex flex-col items-end">
               <span className="text-[9px] font-bold text-slate-500 uppercase tracking-tighter">累積時間</span>
-              <p className="text-lg font-black text-white leading-none mt-1">{formatTime(stats.trainingTimeSeconds)}</p>
+              <p className="text-lg font-black text-white leading-none mt-1">{formatTime(displayTimeSec)}</p>
             </div>
           </div>
         </div>

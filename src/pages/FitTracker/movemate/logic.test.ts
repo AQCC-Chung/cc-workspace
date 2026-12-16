@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 import {
   computePRs, enqueueSyncOp, estimated1RM, generateSchedule,
   lastSetsForExercise, markSyncAttempt, prefillPlanFromHistory,
-  propagateSetToRemaining, removeSyncOp, scheduleKey,
-  summaryRow, weeklyStats,
+  autoFinishEndedAt, propagateSetToRemaining, removeSyncOp, scheduleKey,
+  sessionElapsedSec, shouldAutoFinish, summaryRow, weeklyStats,
 } from './logic';
 import type { PlannedSet, SetRecord, SyncOp, TemplateExercise, WorkoutSession } from './types';
 
@@ -195,5 +195,35 @@ describe('Sheets 彙總列', () => {
     expect(row.content).toBe('Chest & Biceps 胸＋二頭(2組)');
     expect(row.met).toBe(5.0);
     expect(row.hours).toBe(0.8);
+  });
+});
+
+describe('累積時間與自動結束', () => {
+  const t0 = new Date('2026-12-16T19:05:00.000Z').getTime();
+  const active = makeSession({
+    status: 'active',
+    endedAt: null,
+    sets: [
+      makeSet({ completedAt: new Date(t0).toISOString() }),
+      makeSet({ completedAt: new Date(t0 + 20 * 60000).toISOString(), setIndex: 1 }),
+    ],
+  });
+
+  it('第一筆紀錄起算，進行中至現在', () => {
+    expect(sessionElapsedSec(active, t0 + 25 * 60000)).toBe(25 * 60);
+    expect(sessionElapsedSec(makeSession({ sets: [] }), t0)).toBe(0);
+  });
+
+  it('閒置未滿 30 分鐘不自動結束，達 30 分鐘封頂於最後一筆 +5 分鐘', () => {
+    expect(shouldAutoFinish(active, t0 + 49 * 60000)).toBe(false);
+    expect(shouldAutoFinish(active, t0 + 50 * 60000)).toBe(true);
+    expect(autoFinishEndedAt(active)).toBe(new Date(t0 + 25 * 60000).toISOString());
+    expect(sessionElapsedSec(active, t0 + 90 * 60000)).toBe(25 * 60);
+  });
+
+  it('已完成至 endedAt 為止', () => {
+    const done = { ...active, status: 'completed' as const, endedAt: new Date(t0 + 42 * 60000).toISOString() };
+    expect(sessionElapsedSec(done, t0 + 90 * 60000)).toBe(42 * 60);
+    expect(shouldAutoFinish(done, t0 + 90 * 60000)).toBe(false);
   });
 });
