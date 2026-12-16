@@ -202,20 +202,103 @@ const GuidedWorkout: React.FC = () => {
     void tryFlush();
   };
 
-  const startRest = (seconds: number) => {
+  // 休息倒數以「結束時間戳」為準，不用 setInterval 逐秒遞減：
+  // iOS 螢幕鎖定／切到背景時 JS 計時器會被凍結，逐秒遞減會暫停；
+  // 改存結束時間後，回到畫面立刻算出正確剩餘秒數（或已結束）。
+  // 結束時間也存 localStorage，重新整理或 app 被系統回收後仍可還原。
+  const REST_END_KEY = 'ft2_rest_ends_at';
+  const restEndsAt = useRef<number | null>(null);
+  const restWasHidden = useRef(false);
+  const wakeLock = useRef<{ release: () => Promise<void> } | null>(null);
+
+  const requestWakeLock = useCallback(async () => {
+    try {
+      const nav = navigator as Navigator & {
+        wakeLock?: { request: (type: 'screen') => Promise<{ release: () => Promise<void> }> };
+      };
+      if (nav.wakeLock && !wakeLock.current) {
+        wakeLock.current = await nav.wakeLock.request('screen');
+      }
+    } catch {
+      // 不支援或被拒絕就放棄，不影響倒數本身
+    }
+  }, []);
+
+  const releaseWakeLock = useCallback(() => {
+    void wakeLock.current?.release().catch(() => undefined);
+    wakeLock.current = null;
+  }, []);
+
+  const clearRest = useCallback(() => {
     if (restTimer.current) window.clearInterval(restTimer.current);
-    setRestLeft(seconds);
-    restTimer.current = window.setInterval(() => {
-      setRestLeft((prev) => {
-        if (prev === null || prev <= 1) {
-          if (restTimer.current) window.clearInterval(restTimer.current);
-          navigator.vibrate?.(200);
-          return null;
-        }
-        return prev - 1;
-      });
-    }, 1000);
-  };
+    restTimer.current = null;
+    restEndsAt.current = null;
+    restWasHidden.current = false;
+    localStorage.removeItem(REST_END_KEY);
+    setRestLeft(null);
+    releaseWakeLock();
+  }, [releaseWakeLock]);
+
+  const tickRest = useCallback(() => {
+    if (restEndsAt.current === null) return;
+    const leftMs = restEndsAt.current - Date.now();
+    if (leftMs <= 0) {
+      const wasHidden = restWasHidden.current;
+      clearRest();
+      navigator.vibrate?.([200, 100, 200]);
+      if (wasHidden) {
+        setToast({
+          id: Date.now(),
+          title: '⏰ 休息結束',
+          body: '休息時間已到，開始下一組吧！',
+        });
+        if (toastTimer.current) window.clearTimeout(toastTimer.current);
+        toastTimer.current = window.setTimeout(() => setToast(null), 4000);
+      }
+      return;
+    }
+    setRestLeft(Math.ceil(leftMs / 1000));
+  }, [clearRest]);
+
+  const startRest = useCallback((seconds: number) => {
+    restEndsAt.current = Date.now() + seconds * 1000;
+    restWasHidden.current = false;
+    localStorage.setItem(REST_END_KEY, String(restEndsAt.current));
+    if (restTimer.current) window.clearInterval(restTimer.current);
+    restTimer.current = window.setInterval(tickRest, 250);
+    tickRest();
+    void requestWakeLock(); // 休息期間保持螢幕亮著，避免自動鎖定
+  }, [tickRest, requestWakeLock]);
+
+  const extendRest = useCallback((seconds: number) => {
+    if (restEndsAt.current === null) return;
+    restEndsAt.current += seconds * 1000;
+    localStorage.setItem(REST_END_KEY, String(restEndsAt.current));
+    tickRest();
+  }, [tickRest]);
+
+  // 還原未結束的休息（重新整理／app 被回收後）＋回到畫面時立即校正
+  useEffect(() => {
+    const saved = Number(localStorage.getItem(REST_END_KEY) ?? '');
+    if (saved > Date.now()) {
+      restEndsAt.current = saved;
+      restTimer.current = window.setInterval(tickRest, 250);
+      tickRest();
+    } else if (saved) {
+      localStorage.removeItem(REST_END_KEY);
+    }
+    const onVisible = () => {
+      if (document.visibilityState === 'hidden') {
+        if (restEndsAt.current !== null) restWasHidden.current = true;
+        wakeLock.current = null; // 系統會自動釋放，回到前景需重新申請
+      } else if (restEndsAt.current !== null) {
+        tickRest();
+        void requestWakeLock();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => document.removeEventListener('visibilitychange', onVisible);
+  }, [tickRest, requestWakeLock]);
 
   // 目前組的輸入狀態
   const curExercise = active?.plan[active.cursorExercise] ?? null;
@@ -356,7 +439,7 @@ const GuidedWorkout: React.FC = () => {
     queueSessionSync(done);
     setQueueCount(loadQueue().length);
     void tryFlush();
-    setRestLeft(null);
+    clearRest();
     setToast(null);
     if (loadEffectsEnabled()) {
       setClapBurst(Date.now());
@@ -534,9 +617,9 @@ const GuidedWorkout: React.FC = () => {
               <p className="font-black text-lg">休息 {restLeft} 秒</p>
               <div className="flex gap-2">
                 <button className="rounded-lg bg-white/20 px-3 py-1 font-black"
-                  onClick={() => setRestLeft((v) => (v ?? 0) + 30)}>+30 秒</button>
+                  onClick={() => extendRest(30)}>+30 秒</button>
                 <button className="rounded-lg bg-white px-3 py-1 font-black text-indigo-700"
-                  onClick={() => setRestLeft(null)}>跳過</button>
+                  onClick={clearRest}>跳過</button>
               </div>
             </div>
           )}
