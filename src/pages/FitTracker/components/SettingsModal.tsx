@@ -11,6 +11,7 @@ import {
 } from '../movemate/settings';
 import { flushSyncQueue, loadQueue } from '../movemate/store';
 import { getSupabase } from '../movemate/supabaseClient';
+import { BODYWEIGHT_KG } from '../movemate/library';
 
 /**
  * 體態數據快照：來源「健康｜核心運算」體重／設定分頁，2026-12-16 查證。
@@ -18,7 +19,7 @@ import { getSupabase } from '../movemate/supabaseClient';
  * 數字更新時由 Muse 同步修改此常數並部署。
  */
 const BODY_SNAPSHOT = {
-  weightKg: 69.9,
+  weightKg: BODYWEIGHT_KG,
   weightDate: '2026-12-14',
   heightCm: 175,
   age: 31,

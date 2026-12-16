@@ -14,6 +14,36 @@ export const MUSCLE_GROUPS = [
 ] as const;
 export type MuscleGroup = (typeof MUSCLE_GROUPS)[number];
 
+/** 體重快照（kg）：核心運算 2026-12-14 最新量測，與設定頁體態數據同步更新。 */
+export const BODYWEIGHT_KG = 69.9;
+
+/**
+ * 重量語意：external 一般負重；assisted 輔助重量（越大越輕鬆，
+ * 實際負荷＝體重－輔助）；bodyweight 自體重＋額外負重（填 0 為純自體重）。
+ */
+export type WeightMode = 'external' | 'assisted' | 'bodyweight';
+
+const WEIGHT_MODES: Record<string, WeightMode> = {
+  'assisted-pull-up': 'assisted',
+  'pull-up': 'bodyweight',
+  'chest-dip': 'bodyweight',
+  'triceps-dip': 'bodyweight',
+  'push-up': 'bodyweight',
+  'inverted-row': 'bodyweight',
+};
+
+export function weightModeForSlug(slug: string): WeightMode {
+  return WEIGHT_MODES[slug] ?? 'external';
+}
+
+/** 把輸入的重量換算成實際負荷（kg）。 */
+export function effectiveLoadKg(slug: string, enteredKg: number | null): number {
+  const mode = weightModeForSlug(slug);
+  if (mode === 'assisted') return Math.max(0, BODYWEIGHT_KG - (enteredKg ?? 0));
+  if (mode === 'bodyweight') return BODYWEIGHT_KG + (enteredKg ?? 0);
+  return enteredKg ?? 0;
+}
+
 export interface LibraryExercise {
   slug: string;
   nameZh: string;
@@ -23,6 +53,7 @@ export interface LibraryExercise {
   equipment: string;
   restSeconds: number;
   defaultReps: number;
+  weightMode: WeightMode;
   /** 課表既有動作的完整模板（換動作時沿用其組數設定來源） */
   template: TemplateExercise | null;
 }
@@ -182,6 +213,7 @@ export function buildLibrary(seedExercises: TemplateExercise[]): LibraryExercise
       equipment: meta?.[2] ?? '',
       restSeconds: e.restSeconds,
       defaultReps: e.sets[0]?.targetReps ?? 10,
+      weightMode: weightModeForSlug(e.exerciseSlug),
       template: e,
     });
   }
@@ -190,7 +222,7 @@ export function buildLibrary(seedExercises: TemplateExercise[]): LibraryExercise
     seen.add(slug);
     out.push({
       slug, nameZh, nameEn, muscle, pattern, equipment,
-      restSeconds, defaultReps, template: null,
+      restSeconds, defaultReps, weightMode: weightModeForSlug(slug), template: null,
     });
   }
   return out;

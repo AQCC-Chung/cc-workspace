@@ -20,7 +20,8 @@ import { getSupabase, isSupabaseConfigured } from './supabaseClient';
 import { loadEffectsEnabled } from './effects';
 import { loadAutoFinishMin, loadRestVibrate, loadShowRpe } from './settings';
 import {
-  MUSCLE_GROUPS, buildLibrary, similarExercises, toTemplateExercise,
+  BODYWEIGHT_KG, MUSCLE_GROUPS, buildLibrary, similarExercises, toTemplateExercise,
+  weightModeForSlug,
   type LibraryExercise, type MuscleGroup,
 } from './library';
 
@@ -687,11 +688,29 @@ const GuidedWorkout: React.FC = () => {
                   {numField('右手 kg', input.right, (v) => setInput({ ...input, right: v }))}
                 </>
               ) : (
-                numField('重量 kg', input.weight, (v) => setInput({ ...input, weight: v }))
+                numField(
+                  weightModeForSlug(curExercise.exerciseSlug) === 'assisted'
+                    ? '輔助重量 kg'
+                    : weightModeForSlug(curExercise.exerciseSlug) === 'bodyweight'
+                      ? '額外負重 kg'
+                      : '重量 kg',
+                  input.weight,
+                  (v) => setInput({ ...input, weight: v }),
+                )
               )}
               {numField('次數', input.reps, (v) => setInput({ ...input, reps: v }), '1')}
               {loadShowRpe() && numField('RPE（選填）', input.rpe, (v) => setInput({ ...input, rpe: v }), '0.5')}
             </div>
+            {weightModeForSlug(curExercise.exerciseSlug) === 'assisted' && (
+              <p className="text-xs font-bold text-amber-600">
+                輔助重量越大越輕鬆；實際負荷＝體重 {BODYWEIGHT_KG}kg－輔助重量，進步是輔助越來越少。
+              </p>
+            )}
+            {weightModeForSlug(curExercise.exerciseSlug) === 'bodyweight' && (
+              <p className="text-xs font-bold text-slate-400">
+                自體重動作：填額外負重，純自體重填 0；實際負荷＝體重 {BODYWEIGHT_KG}kg＋額外負重。
+              </p>
+            )}
             <div className="flex gap-2 items-center flex-wrap">
               {(Object.keys(SET_TYPE_LABEL) as SetType[]).map((t) => (
                 <button key={t} onClick={() => setInput({ ...input, setType: t })}

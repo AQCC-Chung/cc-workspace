@@ -1,4 +1,5 @@
 import type { PlannedSet, ScheduledSession, SetRecord, SyncOp, TemplateExercise, WorkoutSession } from './types';
+import { effectiveLoadKg } from './library';
 
 /** 4+1 制：週一胸、週二背、週四腿、週五肩手、週六 Weak Points 選修；週三、週日休。 */
 export const WEEKLY_PLAN: Record<number, { templateSlug: string; optional: boolean }> = {
@@ -66,7 +67,8 @@ export function effectiveWeightKg(s: SetRecord): number {
   if (s.weightLeftKg != null || s.weightRightKg != null) {
     return (s.weightLeftKg ?? 0) + (s.weightRightKg ?? 0);
   }
-  return s.weightKg ?? 0;
+  // 輔助引體：實際負荷＝體重－輔助重量；自體重動作：體重＋額外負重
+  return effectiveLoadKg(s.exerciseSlug, s.weightKg);
 }
 
 export function setVolumeKg(s: SetRecord): number {

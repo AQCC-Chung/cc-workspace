@@ -6,7 +6,7 @@ import {
   sessionElapsedSec, shouldAutoFinish, summaryRow, weeklyStats,
 } from './logic';
 import type { PlannedSet, SetRecord, SyncOp, TemplateExercise, WorkoutSession } from './types';
-import { buildLibrary, similarExercises, toTemplateExercise } from './library';
+import { buildLibrary, effectiveLoadKg, similarExercises, toTemplateExercise } from './library';
 
 function makePlan(sets: PlannedSet[]): TemplateExercise[] {
   return [{
@@ -257,5 +257,22 @@ describe('動作庫與相似推薦', () => {
     const entry = library.find((e) => e.slug === 'chest-supported-row')!;
     expect(toTemplateExercise(entry, 4).sets).toHaveLength(4);
     expect(toTemplateExercise(library[0], 3).sets).toHaveLength(3);
+  });
+});
+
+describe('輔助與自體重重量語意', () => {
+  it('輔助引體實際負荷＝體重－輔助，輔助越少負荷越高', () => {
+    expect(effectiveLoadKg('assisted-pull-up', 35)).toBeCloseTo(34.9);
+    expect(effectiveLoadKg('assisted-pull-up', 20)).toBeCloseTo(49.9);
+    expect(effectiveLoadKg('assisted-pull-up', 0)).toBeCloseTo(69.9);
+  });
+  it('自體重動作實際負荷＝體重＋額外負重', () => {
+    expect(effectiveLoadKg('pull-up', 0)).toBeCloseTo(69.9);
+    expect(effectiveLoadKg('pull-up', 10)).toBeCloseTo(79.9);
+    expect(effectiveLoadKg('chest-dip', null)).toBeCloseTo(69.9);
+  });
+  it('一般動作不變', () => {
+    expect(effectiveLoadKg('barbell-row', 60)).toBe(60);
+    expect(effectiveLoadKg('dumbbell-one-arm-row', null)).toBe(0);
   });
 });
