@@ -262,7 +262,8 @@ describe('動作庫與相似推薦', () => {
 
 describe('輔助與自體重重量語意', () => {
   it('輔助引體實際負荷＝體重－輔助，輔助越少負荷越高', () => {
-    expect(effectiveLoadKg('assisted-pull-up', 35)).toBeCloseTo(34.9);
+    expect(effectiveLoadKg('assisted-pull-up', 35)).toBe(34.9);
+    expect(effectiveLoadKg('assisted-pull-up', 25)).toBe(44.9);
     expect(effectiveLoadKg('assisted-pull-up', 20)).toBeCloseTo(49.9);
     expect(effectiveLoadKg('assisted-pull-up', 0)).toBeCloseTo(69.9);
   });

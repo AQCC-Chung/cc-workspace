@@ -65,14 +65,14 @@ export function markSyncAttempt(queue: SyncOp[], opId: string): SyncOp[] {
 /** 有效重量：左右單手優先加總，否則總重量。 */
 export function effectiveWeightKg(s: SetRecord): number {
   if (s.weightLeftKg != null || s.weightRightKg != null) {
-    return (s.weightLeftKg ?? 0) + (s.weightRightKg ?? 0);
+    return Math.round(((s.weightLeftKg ?? 0) + (s.weightRightKg ?? 0)) * 10) / 10;
   }
   // 輔助引體：實際負荷＝體重－輔助重量；自體重動作：體重＋額外負重
   return effectiveLoadKg(s.exerciseSlug, s.weightKg);
 }
 
 export function setVolumeKg(s: SetRecord): number {
-  return effectiveWeightKg(s) * (s.reps ?? 0);
+  return Math.round(effectiveWeightKg(s) * (s.reps ?? 0) * 10) / 10;
 }
 
 /** Epley 推估 1RM；暖身與遞減組不計入 PR。 */
