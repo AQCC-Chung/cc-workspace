@@ -6,6 +6,7 @@ import {
   sessionElapsedSec, shouldAutoFinish, summaryRow, weeklyStats,
 } from './logic';
 import type { PlannedSet, SetRecord, SyncOp, TemplateExercise, WorkoutSession } from './types';
+import { buildLibrary, similarExercises, toTemplateExercise } from './library';
 
 function makePlan(sets: PlannedSet[]): TemplateExercise[] {
   return [{
@@ -225,5 +226,36 @@ describe('累積時間與自動結束', () => {
     const done = { ...active, status: 'completed' as const, endedAt: new Date(t0 + 42 * 60000).toISOString() };
     expect(sessionElapsedSec(done, t0 + 90 * 60000)).toBe(42 * 60);
     expect(shouldAutoFinish(done, t0 + 90 * 60000)).toBe(false);
+  });
+});
+
+describe('動作庫與相似推薦', () => {
+  const seed: TemplateExercise[] = [{
+    exerciseSlug: 'dumbbell-one-arm-row', nameEn: 'Dumbbell One Arm Row',
+    nameZh: '單臂啞鈴划船', category: 'Compound', notesZh: '', tempo: '',
+    restSeconds: 60, supersetGroup: null, sortOrder: 0,
+    sets: Array.from({ length: 4 }, () => ({ ...blankSet, targetReps: 10 })),
+  }];
+  const library = buildLibrary(seed);
+
+  it('動作庫含課表外動作且 slug 不重複', () => {
+    expect(library.length).toBeGreaterThan(80);
+    expect(new Set(library.map((e) => e.slug)).size).toBe(library.length);
+    expect(library.some((e) => e.slug === 'chest-supported-row')).toBe(true);
+  });
+
+  it('單臂划船推薦先同模式水平拉、再同肌群', () => {
+    const recs = similarExercises(library, 'dumbbell-one-arm-row');
+    expect(recs[0].pattern).toBe('水平拉');
+    expect(recs.every((e) => e.muscle === '背')).toBe(true);
+    expect(recs.some((e) => e.slug === 'dumbbell-one-arm-row')).toBe(false);
+    const firstNonPattern = recs.findIndex((e) => e.pattern !== '水平拉');
+    expect(recs.slice(0, firstNonPattern).every((e) => e.pattern === '水平拉')).toBe(true);
+  });
+
+  it('換動作沿用組數', () => {
+    const entry = library.find((e) => e.slug === 'chest-supported-row')!;
+    expect(toTemplateExercise(entry, 4).sets).toHaveLength(4);
+    expect(toTemplateExercise(library[0], 3).sets).toHaveLength(3);
   });
 });

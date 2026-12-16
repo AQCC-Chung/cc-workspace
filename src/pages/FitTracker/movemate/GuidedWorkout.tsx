@@ -19,6 +19,10 @@ import {
 import { getSupabase, isSupabaseConfigured } from './supabaseClient';
 import { loadEffectsEnabled } from './effects';
 import { loadAutoFinishMin, loadRestVibrate, loadShowRpe } from './settings';
+import {
+  MUSCLE_GROUPS, buildLibrary, similarExercises, toTemplateExercise,
+  type LibraryExercise, type MuscleGroup,
+} from './library';
 
 type Tab = 'today' | 'history' | 'progress';
 
@@ -80,6 +84,8 @@ const ALL_EXERCISES: TemplateExercise[] = (() => {
   return [...map.values()];
 })();
 
+const LIBRARY: LibraryExercise[] = buildLibrary(ALL_EXERCISES);
+
 function templateBySlug(slug: string): Template {
   return SEED_TEMPLATES.find((t) => t.slug === slug) ?? SEED_TEMPLATES[0];
 }
@@ -94,6 +100,8 @@ const GuidedWorkout: React.FC = () => {
   const [authMsg, setAuthMsg] = useState('');
   const [restLeft, setRestLeft] = useState<number | null>(null);
   const [swapOpen, setSwapOpen] = useState(false);
+  const [swapTab, setSwapTab] = useState<'推薦' | MuscleGroup>('推薦');
+  const [swapQuery, setSwapQuery] = useState('');
   const [historyOpenId, setHistoryOpenId] = useState<string | null>(null);
   const [trendSlug, setTrendSlug] = useState<string>(ALL_EXERCISES[0]?.exerciseSlug ?? '');
   const [sparkleBurst, setSparkleBurst] = useState<number | null>(null);
@@ -408,12 +416,12 @@ const GuidedWorkout: React.FC = () => {
     });
   };
 
-  const swapExercise = (replacement: TemplateExercise) => {
+  const swapExercise = (entry: LibraryExercise) => {
     if (!active) return;
     updateActive((s) => {
       const plan = s.plan.map((e, i) => i === s.cursorExercise
         ? prefillPlanFromHistory(
-          [{ ...JSON.parse(JSON.stringify(replacement)) as TemplateExercise, sortOrder: e.sortOrder }],
+          [{ ...toTemplateExercise(entry, e.sets.length), sortOrder: e.sortOrder, supersetGroup: e.supersetGroup }],
           sessions,
         )[0]
         : e);
@@ -421,6 +429,8 @@ const GuidedWorkout: React.FC = () => {
     });
     lastInputKey.current = '';
     setSwapOpen(false);
+    setSwapQuery('');
+    setSwapTab('推薦');
   };
 
   const completeSession = useCallback((done: WorkoutSession, celebrate: boolean) => {
@@ -715,16 +725,62 @@ const GuidedWorkout: React.FC = () => {
               <button onClick={() => setSwapOpen(!swapOpen)} className="flex-1 rounded-xl bg-slate-100 py-2 font-black text-slate-600">換動作</button>
               <button onClick={finishSession} className="flex-1 rounded-xl bg-emerald-600 py-2 font-black text-white">完成訓練</button>
             </div>
-            {swapOpen && (
-              <div className="max-h-56 overflow-y-auto space-y-1">
-                {ALL_EXERCISES.map((e) => (
-                  <button key={e.exerciseSlug} onClick={() => swapExercise(e)}
-                    className="block w-full text-left rounded-lg bg-slate-50 px-3 py-2 text-sm font-bold text-slate-700">
-                    {e.nameZh}（{e.nameEn}）
-                  </button>
-                ))}
-              </div>
-            )}
+            {swapOpen && (() => {
+              const current = LIBRARY.find((e) => e.slug === curExercise.exerciseSlug);
+              const query = swapQuery.trim().toLowerCase();
+              const list = query
+                ? LIBRARY.filter((e) => e.slug !== curExercise.exerciseSlug
+                  && (e.nameZh.includes(swapQuery.trim())
+                    || e.nameEn.toLowerCase().includes(query)
+                    || e.muscle.includes(swapQuery.trim())
+                    || e.pattern.includes(swapQuery.trim())
+                    || e.equipment.includes(swapQuery.trim())))
+                : swapTab === '推薦'
+                  ? similarExercises(LIBRARY, curExercise.exerciseSlug)
+                  : LIBRARY.filter((e) => e.muscle === swapTab && e.slug !== curExercise.exerciseSlug);
+              return (
+                <div className="space-y-2">
+                  <p className="text-xs font-black text-slate-500">
+                    目前：{curExercise.nameZh}
+                    {current ? `（${current.muscle}｜${current.pattern}）` : ''}
+                    ，推薦為相似肌群動作
+                  </p>
+                  <input
+                    value={swapQuery}
+                    onChange={(e) => setSwapQuery(e.target.value)}
+                    placeholder="搜尋動作／肌群／器材"
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm font-bold text-slate-700"
+                  />
+                  <div className="flex gap-1 overflow-x-auto pb-1">
+                    {(['推薦', ...MUSCLE_GROUPS] as const).map((tab) => (
+                      <button key={tab}
+                        onClick={() => { setSwapTab(tab); setSwapQuery(''); }}
+                        className={`shrink-0 rounded-full px-3 py-1 text-xs font-black ${
+                          swapTab === tab && !query
+                            ? 'bg-indigo-600 text-white'
+                            : 'bg-slate-100 text-slate-600'
+                        }`}>
+                        {tab}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="max-h-72 overflow-y-auto space-y-1">
+                    {list.length === 0 && (
+                      <p className="text-sm font-bold text-slate-400 px-1 py-2">沒有符合的動作</p>
+                    )}
+                    {list.map((e) => (
+                      <button key={e.slug} onClick={() => swapExercise(e)}
+                        className="flex w-full items-center justify-between rounded-lg bg-slate-50 px-3 py-2 text-left">
+                        <span className="text-sm font-bold text-slate-700">{e.nameZh}</span>
+                        <span className="text-[10px] font-black text-slate-400">
+                          {e.muscle}｜{e.pattern}｜{e.equipment}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              );
+            })()}
           </div>
 
           <div className="rounded-2xl bg-white border border-slate-200 p-3 space-y-1">
@@ -797,8 +853,8 @@ const GuidedWorkout: React.FC = () => {
             <h3 className="font-black text-slate-700 mb-2">每動作趨勢</h3>
             <select value={trendSlug} onChange={(e) => setTrendSlug(e.target.value)}
               className="mb-3 rounded-xl border border-slate-300 px-3 py-2 font-bold">
-              {ALL_EXERCISES.map((e) => (
-                <option key={e.exerciseSlug} value={e.exerciseSlug}>{e.nameZh}</option>
+              {LIBRARY.map((e) => (
+                <option key={e.slug} value={e.slug}>{e.muscle}｜{e.nameZh}</option>
               ))}
             </select>
             {trendData.length ? (
