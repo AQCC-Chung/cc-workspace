@@ -9,12 +9,17 @@ import type {
 // ─── Types ───────────────────────────────────────────────────
 
 export interface FitTrackerBackup {
-    version: 1;
+    version: 1 | 2;
     exportedAt: string;
     bodyData: UserBodyData;
     exercises: Exercise[];
     weightSessions: WeightWorkoutSession[];
     cardioRecords: CardioRecord[];
+    /** 引導訓練本機資料（v2 起納入；舊備份檔沒有此欄位） */
+    guided?: {
+        sessions: unknown[];
+        schedule: unknown[];
+    };
 }
 
 // ─── Export ──────────────────────────────────────────────────
@@ -23,15 +28,17 @@ export function createBackup(
     bodyData: UserBodyData,
     exercises: Exercise[],
     weightSessions: WeightWorkoutSession[],
-    cardioRecords: CardioRecord[]
+    cardioRecords: CardioRecord[],
+    guided?: { sessions: unknown[]; schedule: unknown[] }
 ): FitTrackerBackup {
     return {
-        version: 1,
+        version: 2,
         exportedAt: new Date().toISOString(),
         bodyData,
         exercises,
         weightSessions,
         cardioRecords,
+        guided,
     };
 }
 

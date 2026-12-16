@@ -238,10 +238,14 @@ export function lastSetAt(s: WorkoutSession): number | null {
   return Math.max(...s.sets.map((x) => new Date(x.completedAt).getTime()));
 }
 
-export function shouldAutoFinish(s: WorkoutSession, nowMs: number): boolean {
+export function shouldAutoFinish(
+  s: WorkoutSession,
+  nowMs: number,
+  idleMs: number = AUTO_FINISH_IDLE_MS,
+): boolean {
   if (s.status !== 'active') return false;
   const last = lastSetAt(s);
-  return last !== null && nowMs - last >= AUTO_FINISH_IDLE_MS;
+  return last !== null && nowMs - last >= idleMs;
 }
 
 export function autoFinishEndedAt(s: WorkoutSession): string | null {
@@ -253,13 +257,17 @@ export function autoFinishEndedAt(s: WorkoutSession): string | null {
  * 累積時間（秒）：第一筆紀錄起算。
  * 已完成 → 至 endedAt；進行中 → 至現在，但閒置達 30 分鐘後封頂於最後一筆 +5 分鐘。
  */
-export function sessionElapsedSec(s: WorkoutSession, nowMs: number): number {
+export function sessionElapsedSec(
+  s: WorkoutSession,
+  nowMs: number,
+  idleMs: number = AUTO_FINISH_IDLE_MS,
+): number {
   const first = firstSetAt(s);
   if (first === null) return 0;
   let end: number;
   if (s.status === 'completed' && s.endedAt) {
     end = new Date(s.endedAt).getTime();
-  } else if (shouldAutoFinish(s, nowMs)) {
+  } else if (shouldAutoFinish(s, nowMs, idleMs)) {
     end = (lastSetAt(s) ?? first) + AUTO_FINISH_TAIL_MS;
   } else {
     end = nowMs;

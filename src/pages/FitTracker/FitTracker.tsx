@@ -28,7 +28,8 @@ import CalendarView from './components/CalendarView';
 import Timer from './components/Timer';
 import SettingsModal from './components/SettingsModal';
 import GuidedWorkout from './movemate/GuidedWorkout';
-import { loadSessions } from './movemate/store';
+import { loadSchedule, loadSessions, saveSchedule, saveSessions } from './movemate/store';
+import { loadAutoFinishMin } from './movemate/settings';
 import { sessionElapsedSec } from './movemate/logic';
 
 const FitTracker: React.FC = () => {
@@ -61,13 +62,13 @@ const FitTracker: React.FC = () => {
   const [timerEnd, setTimerEnd] = useState<number | null>(null);
   const [showBodyModal, setShowBodyModal] = useState(isFirstTime);
   const [showSettings, setShowSettings] = useState(false);
-  const [ttsEnabled, setTtsEnabled] = useState<boolean>(() => {
+  const [ttsEnabled] = useState<boolean>(() => {
     const saved = localStorage.getItem('fittracker_tts');
     return saved !== null ? JSON.parse(saved) : false;
   });
 
   // Periodization toggle (migrated from WeightTraining)
-  const [periodizationEnabled, setPeriodizationEnabled] = useState<boolean>(() => {
+  const [periodizationEnabled] = useState<boolean>(() => {
     const saved = localStorage.getItem('fittracker_periodization');
     return saved !== null ? JSON.parse(saved) : true;
   });
@@ -90,13 +91,7 @@ const FitTracker: React.FC = () => {
     localStorage.setItem('cardioRecords', JSON.stringify(cardioRecords));
   }, [cardioRecords]);
 
-  useEffect(() => {
-    localStorage.setItem('fittracker_tts', JSON.stringify(ttsEnabled));
-  }, [ttsEnabled]);
 
-  useEffect(() => {
-    localStorage.setItem('fittracker_periodization', JSON.stringify(periodizationEnabled));
-  }, [periodizationEnabled]);
 
   const todayStr = getTodayDateString();
   const stats = useMemo(() =>
@@ -114,7 +109,7 @@ const FitTracker: React.FC = () => {
         (s) => s.sets.length > 0 && s.startedAt.slice(0, 10) === todayStr,
       );
       setGuidedElapsedSec(
-        todaySessions.reduce((sum, s) => sum + sessionElapsedSec(s, now), 0),
+        todaySessions.reduce((sum, s) => sum + sessionElapsedSec(s, now, loadAutoFinishMin() * 60000), 0),
       );
     };
     tick();
@@ -128,7 +123,10 @@ const FitTracker: React.FC = () => {
   }, []);
 
   const handleDownload = () => {
-    const backup = createBackup(bodyData, exercises, weightSessions, cardioRecords);
+    const backup = createBackup(bodyData, exercises, weightSessions, cardioRecords, {
+      sessions: loadSessions(),
+      schedule: loadSchedule(),
+    });
     downloadBackup(backup);
     alert('備份檔已下載！');
   };
@@ -140,7 +138,11 @@ const FitTracker: React.FC = () => {
       setExercises(backup.exercises);
       setWeightSessions(backup.weightSessions);
       setCardioRecords(backup.cardioRecords);
-      alert('資料已成功還原！');
+      if (backup.guided) {
+        saveSessions(backup.guided.sessions as never[]);
+        saveSchedule(backup.guided.schedule as never[]);
+      }
+      alert('資料已成功還原！重新整理後引導訓練紀錄生效。');
     } catch (e) {
       alert(`匯入失敗：${(e as Error).message}`);
     }
@@ -245,13 +247,6 @@ const FitTracker: React.FC = () => {
             onClose={() => setShowSettings(false)}
             onDownload={handleDownload}
             onImport={handleImport}
-            ttsEnabled={ttsEnabled}
-            setTtsEnabled={setTtsEnabled}
-            periodizationEnabled={periodizationEnabled}
-            setPeriodizationEnabled={setPeriodizationEnabled}
-            setShowPeriodizationInfo={setShowPeriodizationInfo}
-            bodyData={bodyData}
-            setBodyData={setBodyData}
           />
         )
       }

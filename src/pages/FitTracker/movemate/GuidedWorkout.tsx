@@ -18,6 +18,7 @@ import {
 } from './store';
 import { getSupabase, isSupabaseConfigured } from './supabaseClient';
 import { loadEffectsEnabled } from './effects';
+import { loadAutoFinishMin, loadRestVibrate, loadShowRpe } from './settings';
 
 type Tab = 'today' | 'history' | 'progress';
 
@@ -245,7 +246,7 @@ const GuidedWorkout: React.FC = () => {
     if (leftMs <= 0) {
       const wasHidden = restWasHidden.current;
       clearRest();
-      navigator.vibrate?.([200, 100, 200]);
+      if (loadRestVibrate()) navigator.vibrate?.([200, 100, 200]);
       if (wasHidden) {
         setToast({
           id: Date.now(),
@@ -463,14 +464,14 @@ const GuidedWorkout: React.FC = () => {
   useEffect(() => {
     const check = () => {
       const current = loadSessions().find((s) => s.status === 'active');
-      if (!current || !shouldAutoFinish(current, Date.now())) return;
+      if (!current || !shouldAutoFinish(current, Date.now(), loadAutoFinishMin() * 60000)) return;
       const endedAt = autoFinishEndedAt(current);
       if (!endedAt) return;
       completeSession({ ...current, status: 'completed', endedAt }, false);
       setToast({
         id: Date.now(),
         title: '🏁 訓練已自動結束',
-        body: `最後一筆紀錄後 30 分鐘無新增，結束時間定為最後一筆後 5 分鐘（共 ${current.sets.length} 組）。數據已同步，Muse 會主動記錄到核心運算。`,
+        body: `最後一筆紀錄後 ${loadAutoFinishMin()} 分鐘無新增，結束時間定為最後一筆後 5 分鐘（共 ${current.sets.length} 組）。數據已同步，Muse 會主動記錄到核心運算。`,
       });
       if (toastTimer.current) window.clearTimeout(toastTimer.current);
       toastTimer.current = window.setTimeout(() => setToast(null), 6000);
@@ -679,7 +680,7 @@ const GuidedWorkout: React.FC = () => {
                 numField('重量 kg', input.weight, (v) => setInput({ ...input, weight: v }))
               )}
               {numField('次數', input.reps, (v) => setInput({ ...input, reps: v }), '1')}
-              {numField('RPE（選填）', input.rpe, (v) => setInput({ ...input, rpe: v }), '0.5')}
+              {loadShowRpe() && numField('RPE（選填）', input.rpe, (v) => setInput({ ...input, rpe: v }), '0.5')}
             </div>
             <div className="flex gap-2 items-center flex-wrap">
               {(Object.keys(SET_TYPE_LABEL) as SetType[]).map((t) => (
